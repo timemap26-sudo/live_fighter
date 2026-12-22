@@ -204,7 +204,7 @@ function onEvent(e) {
       if (e.counter) note('迎擊', 0.6);
       break;
     case 'stopped': note('打斷他的攻擊', 0.9); break;
-    case 'streetStart': sound.bell(1); shout('出發', 0.9); note(source === 'touch' ? '左閃、右閃用來轉彎' : '身體傾斜轉彎，原地踏步走更快', 4); break;
+    case 'streetStart': sound.bell(1); shout('出發', 0.9); note('他們會一直過來，打就對了', 3); break;
     case 'ko': {
       sound.fly(); note(`${e.ped.type.name}飛了 ${e.far} 公尺`, 1.3);
       $('combo').firstElementChild.textContent = '×' + Math.min(5, e.chain); $('combo').classList.toggle('on', e.chain > 1);
