@@ -23,6 +23,9 @@ export const TUNING = {
   upperDip: -0.5,        // 上勾拳：手腕要先低於肩膀多少
   upperRise: 0.5,        // 上勾拳：手腕要往上衝多少
   upperSpeed: 3.5,       // 上勾拳：往上的速度 (肩寬/秒)
+  scoopDip: -0.3,        // 帶手肘的上勾拳：手沉到這麼低，再往上衝 scoopRise 就算
+  scoopRise: 0.55,
+  scoopWait: 130,        // ms，手還在往上衝時最多等多久再判斷
   dipSpeed: 14,          // 上勾拳：沉手比這還快就當成雜訊
   kickRise: 0.55,        // 膝蓋抬起比例（0 = 站立，1 = 與髖同高）達到多少算踢腿
   kickLead: 0.35,        // 要比另一腳多抬多少
@@ -273,7 +276,11 @@ export class PoseInterpreter {
     if (arm.pending) {
       const p = arm.pending;
       p.peak = Math.max(p.peak, s.rise);
+      // 從低處往上衝到一半還分不出是直拳還是上勾拳，多等一下
+      const scoop = p.type ? null : this.scoop(arm, p.t, t);
+      if (scoop && !scoop.done && scoop.rising && t - p.t < k.scoopWait) return;
       if (t - p.t >= k.settle) {
+        if (scoop?.done) p.type = 'upper';
         arm.pending = null;
         events.push({ kind: 'punch', side, type: this.classify(side, s, p.type), power: p.power, t });
       }
@@ -302,7 +309,20 @@ export class PoseInterpreter {
     }
   }
 
+  // 手的路徑：觸發前先沉下去、再往上衝了多少
+  scoop(arm, from, t) {
+    const win = arm.hist.filter(h => from - h.t <= 380 && h.t > (arm.prevPunch ?? -1e9) + 120);
+    if (win.length < 2) return null;
+    let low = win[0];
+    for (const h of win) if (h.up <= low.up) low = h;
+    if (low.up > this.k.scoopDip || low.t >= t) return null;
+    const now = win[win.length - 1], before = win[win.length - 2];
+    const upright = now.fy > 0.12 && now.fy > Math.abs(now.fx) * 0.8;      // 前臂朝上；打橫的是勾拳
+    return { done: upright && now.up - low.up > this.k.scoopRise && now.up > -0.25, rising: now.up - before.up > 0.03 };
+  }
+
   fire(arm, s, t, type, power) {
+    arm.prevPunch = arm.lastPunch;
     arm.pending = { t, type, peak: s.rise, power: clamp(0.7 + power * 0.4, 0.75, 1.3) };
     arm.lastPunch = t;
     arm.armed = false;

@@ -42,6 +42,8 @@ const WOUND = {
   sling: { geo: 'sling', on: 'body', at: [0, 1.2, 0.185] },
 };
 
+const HATS = new Set(['tourist', 'hipster', 'courier', 'vendor', 'chef', 'worker', 'mayor', 'police', 'admiral']);
+
 // 固定種子，讓街道每次都長一樣
 const seeded = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
 
@@ -228,7 +230,21 @@ export class Street {
       auntie: { skin: 0xf0b98a, top: 0xd8407a, legs: 0x4a3a66, shoe: 0xe5341d, wide: 1.12 },
       uncle: { skin: 0xd9965f, top: 0xfffaf0, legs: 0x3d6b8f, shoe: 0x2d7dd2, shorts: true, wide: 1.2 },
       big: { skin: 0xb8743f, top: 0x231f2b, legs: 0x5a5148, shoe: INK, wide: 1.5, tall: 1.13 },
-    }[id], w = L.wide || 1, dark = 0x2a2320;
+      runner: { skin: 0xd9965f, top: 0xff5a7a, legs: 0x2a2440, shoe: 0xffd23f, sleeve: 0xd9965f },
+      courier: { skin: 0xf0c298, top: 0x19a7a0, legs: 0x2c3550, shoe: 0xffffff, sleeve: 0x19a7a0 },
+      manager: { skin: 0xf3c8a4, top: 0x7a3b8f, legs: 0x2f2440, shoe: RED, sleeve: 0x7a3b8f },
+      vendor: { skin: 0xb8743f, top: 0x4f9a78, legs: 0x5a4a3a, shoe: 0x2d7dd2, wide: 1.08 },
+      chef: { skin: 0xf0b98a, top: 0xfffaf0, legs: 0x3a3a44, shoe: INK, sleeve: 0xfffaf0, wide: 1.3 },
+      worker: { skin: 0xb8743f, top: 0xff7a2b, legs: 0x3d5a80, shoe: 0x8a5a2b, wide: 1.2, tall: 1.05 },
+      mayor: { skin: 0xf3b48a, top: 0x6b5a48, legs: 0x6b5a48, shoe: INK, sleeve: 0x6b5a48, wide: 1.32 },
+      president: { skin: 0xf0c298, top: 0x22335f, legs: 0x22335f, shoe: INK, sleeve: 0x22335f, tall: 1.04 },
+      police: { skin: 0xe0a878, top: 0x2d5a9a, legs: 0x1b2a44, shoe: INK, sleeve: 0x2d5a9a, wide: 1.18, tall: 1.07 },
+      bodyguard: { skin: 0xd9a27a, top: 0x1f1c26, legs: 0x1f1c26, shoe: INK, sleeve: 0x1f1c26, wide: 1.36, tall: 1.12 },
+      master: { skin: 0xe0a878, top: 0xfffaf0, legs: 0xfffaf0, shoe: 0xe0a878, sleeve: 0xfffaf0, wide: 1.1, tall: 1.03 },
+      champ: { skin: 0x9b5f3c, top: 0x9b5f3c, legs: RED, shoe: 0xfffaf0, shorts: true, wide: 1.32, tall: 1.08, fist: RED },
+      admiral: { skin: 0xf0b98a, top: 0xffffff, legs: 0xffffff, shoe: 0xffffff, sleeve: 0xffffff, wide: 1.26, tall: 1.1 },
+      wrestler: { skin: 0xd9965f, top: 0xd9965f, legs: 0x1c5fa8, shoe: GOLD, shorts: true, wide: 1.62, tall: 1.15 },
+    }[id], w = L.wide || 1, dark = 0x2a2320; L.mad = ['big', 'uncle', 'police', 'bodyguard', 'master', 'champ', 'admiral', 'wrestler', 'worker'].includes(id);
     const body = new Merger(lod);
     body.ball(0.23, L.top, [0, 1.2, 0], [w, 1.15, 0.72 * w]).ball(0.21, L.top, [0, 0.99, 0.01], [w, 0.85, 0.78 * w]).ball(0.2, L.legs, [0, 0.84, 0], [1.02 * w, 0.62, 0.78 * w]).tube(0.06, 0.075, 0.14, L.skin, [0, 1.46, 0]);
     if (id === 'office') body.box(0.07, 0.34, 0.02, RED, [0, 1.2, 0.172], [-0.05, 0, 0]).ball(0.04, RED, [0, 1.385, 0.13]);
@@ -238,6 +254,30 @@ export class Street {
     if (id === 'big') body.box(0.2, 0.03, 0.02, GOLD, [0, 1.36, 0.225]).ball(0.045, GOLD, [0, 1.31, 0.245]);
     if (id === 'hipster') body.add(new THREE.TorusGeometry(0.1, 0.045, 8, 18), RED, [0, 1.42, 0.02], [Math.PI / 2, 0, 0]);
 
+    // 西裝：白襯衫領口加領帶
+    const suit = tie => body.box(0.13, 0.2, 0.02, CREAM, [0, 1.32, 0.155 * w], [-0.3, 0, 0]).box(0.045, 0.24, 0.024, tie, [0, 1.27, 0.172 * w], [-0.18, 0, 0]).ball(0.018, INK, [0, 1.06, 0.185 * w]);
+    // 斜背的彩帶
+    const sash = (c, edge) => { body.box(0.085, 0.56, 0.03, c, [0.0, 1.2, 0.163 * w], [-0.04, 0, 0.62]); for (const s of [-1, 1]) body.box(0.016, 0.56, 0.034, edge, [s * 0.044, 1.2 + s * 0.03, 0.163 * w], [-0.04, 0, 0.62]); };
+    const belt = (c, buckle) => body.tube(0.212 * w, 0.212 * w, 0.055, c, [0, 0.925, 0]).box(0.09, 0.075, 0.04, buckle, [0, 0.925, 0.2 * w]);
+    if (id === 'runner') body.box(0.17, 0.13, 0.015, CREAM, [0, 1.2, 0.17]).box(0.09, 0.02, 0.02, INK, [0, 1.2, 0.18]);
+    if (id === 'courier') body.box(0.46, 0.46, 0.34, 0xffc21a, [0, 1.25, -0.33]).box(0.47, 0.05, 0.35, INK, [0, 1.36, -0.33]).box(0.05, 0.4, 0.03, INK, [-0.12, 1.26, 0.15]).box(0.05, 0.4, 0.03, INK, [0.12, 1.26, 0.15]);
+    if (id === 'manager') { suit(0xfffaf0); for (let k = 0; k < 7; k++) { const a = (k - 3) * 0.42; body.ball(0.017, 0xffffff, [Math.sin(a) * 0.085, 1.40 - Math.cos(a) * 0.035, 0.12 + Math.cos(a) * 0.03]); } }
+    if (id === 'vendor') { for (let k = 0; k < 5; k++) body.box(0.062, 0.5, 0.03, k % 2 ? 0xfffaf0 : RED, [(k - 2) * 0.062, 1.06, 0.188]); body.box(0.33, 0.05, 0.05, INK, [0, 0.98, 0.18]).add(new THREE.TorusGeometry(0.1, 0.032, 8, 18), 0xfffaf0, [0, 1.42, 0.02], [Math.PI / 2, 0, 0]).box(0.07, 0.2, 0.03, 0xfffaf0, [0.1, 1.3, 0.15]); }
+    if (id === 'chef') { for (const x of [-0.06, 0.06]) for (let k = 0; k < 3; k++) body.ball(0.018, INK, [x, 1.32 - k * 0.1, 0.205 + k * 0.012]); body.add(new THREE.TorusGeometry(0.09, 0.034, 8, 18), RED, [0, 1.43, 0.02], [Math.PI / 2, 0, 0]).box(0.08, 0.09, 0.03, RED, [0, 1.38, 0.15]); belt(RED, RED); }
+    if (id === 'worker') { for (const x of [-0.12, 0.12]) body.box(0.05, 0.46, 0.03, 0xf4ff6a, [x, 1.18, 0.182]); body.box(0.42, 0.05, 0.03, 0xf4ff6a, [0, 1.08, 0.2]); belt(0x8a5a2b, GOLD); }
+    if (id === 'mayor') { suit(RED); body.box(0.1, 0.05, 0.04, RED, [0, 1.39, 0.16]); for (let k = 0; k < 11; k++) { const a = (k - 5) * 0.27; body.ball(0.026, GOLD, [Math.sin(a) * 0.2, 1.34 - Math.cos(a) * 0.14, 0.225 - Math.abs(a) * 0.045]); } body.ball(0.055, GOLD, [0, 1.15, 0.24], [1, 1, 0.4]).ball(0.03, RED, [0, 1.15, 0.262], [1, 1, 0.4]); }
+    if (id === 'president') { suit(BLUE); sash(RED, GOLD); body.ball(0.05, GOLD, [0.15, 1.02, 0.19], [1, 1, 0.4]).ball(0.026, 0xffffff, [0.15, 1.02, 0.21], [1, 1, 0.4]).box(0.05, 0.03, 0.02, GOLD, [-0.12, 1.33, 0.15]); }
+    if (id === 'police') { belt(INK, GOLD); body.ball(0.042, GOLD, [0.11, 1.3, 0.175], [1, 1.2, 0.4]).box(0.06, 0.11, 0.05, INK, [-0.13, 1.33, 0.165]).box(0.012, 0.08, 0.012, INK, [-0.15, 1.42, 0.165]).box(0.13, 0.05, 0.03, 0x1b2a44, [0, 1.4, 0.12]).box(0.08, 0.14, 0.07, INK, [0.24, 0.87, 0.02]); for (const s of [-1, 1]) body.box(0.1, 0.025, 0.09, GOLD, [s * 0.2, 1.43, 0]); }
+    if (id === 'bodyguard') { suit(INK); body.box(0.012, 0.12, 0.012, 0xffffff, [0.13, 1.45, 0.03]); }
+    if (id === 'master') { belt(INK, INK); for (const s of [-1, 1]) body.box(0.05, 0.36, 0.03, 0xd9cdb0, [s * 0.05, 1.24, 0.168], [-0.05, 0, s * 0.42]).box(0.04, 0.2, 0.02, INK, [s * 0.05, 0.81, 0.18], [0, 0, s * 0.25]); }
+    if (id === 'champ') { belt(GOLD, GOLD); body.ball(0.09, GOLD, [0, 0.93, 0.225], [1.2, 1, 0.35]).ball(0.045, RED, [0, 0.93, 0.255], [1, 1, 0.35]); for (const s of [-1, 1]) body.box(0.13, 0.012, 0.02, 0x5a3420, [s * 0.09, 1.2, 0.205], [0, 0, s * 0.16]); }
+    if (id === 'admiral') {
+      for (const s of [-1, 1]) { body.box(0.17, 0.045, 0.15, GOLD, [s * 0.25, 1.44, 0]); for (let k = 0; k < 4; k++) body.box(0.018, 0.075, 0.018, GOLD, [s * 0.335, 1.4, (k - 1.5) * 0.038]); for (let k = 0; k < 4; k++) body.ball(0.02, GOLD, [s * 0.065, 1.33 - k * 0.095, 0.2 + k * 0.01]); }
+      for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) body.box(0.042, 0.026, 0.02, [RED, GOLD, BLUE, TEAL][(a + b * 2) % 4], [0.125 + a * 0.043, 1.33 - b * 0.028, 0.185 - a * 0.014]);
+      body.ball(0.035, GOLD, [0.16, 1.2, 0.2], [1, 1, 0.4]).box(0.08, 0.05, 0.03, 0x22335f, [0, 1.43, 0.12]); belt(0xffffff, GOLD);
+    }
+    if (id === 'wrestler') { belt(GOLD, RED); for (const s of [-1, 1]) body.box(0.17, 0.014, 0.02, 0x9a5a35, [s * 0.12, 1.2, 0.25], [0, 0, s * 0.16]); body.box(0.5, 0.62, 0.04, RED, [0, 1.12, -0.29], [0.1, 0, 0]); }
+
     const head = ko => {
       const m = new Merger(lod);
       m.ball(0.165, L.skin, [0, 0.12, 0], [0.95, 1.06, 0.98]).ball(0.032, new THREE.Color(L.skin).multiplyScalar(0.86).getHex(), [0, 0.1, 0.165]);
@@ -245,7 +285,7 @@ export class Street {
         m.ball(0.034, L.skin, [s * 0.158, 0.11, 0], [0.6, 1, 0.8]);
         if (ko) for (const z of [0.8, -0.8]) m.box(0.075, 0.018, 0.02, INK, [s * 0.06, 0.155, 0.158], [0, s * 0.3, z]);
         else m.ball(0.036, 0xffffff, [s * 0.06, 0.15, 0.137], [1, 1.1, 0.5]).ball(0.018, INK, [s * 0.058, 0.15, 0.155], [1, 1.1, 0.5]);
-        if (!ko || id !== 'big') m.box(0.075, 0.018, 0.02, dark, [s * 0.062, 0.215, 0.148], [0, s * 0.3, id === 'big' || id === 'uncle' ? s * 0.3 : -s * 0.1]);
+        if (!ko || id !== 'big') m.box(0.075, 0.018, 0.02, dark, [s * 0.062, 0.215, 0.148], [0, s * 0.3, L.mad ? s * 0.3 : -s * 0.1]);
       }
       m.ball(ko ? 0.045 : 0.03, 0x5a1712, [0, 0.03, 0.145], [1.2, ko ? 1.1 : 0.35, 0.4]);
       if (id === 'office') { m.add(new THREE.SphereGeometry(0.175, lod ? 9 : 18, lod ? 5 : 10, 0, 7, 0, 1.3), dark, [0, 0.13, -0.015], [-0.3, 0, 0]); for (const s of [-1, 1]) m.add(new THREE.TorusGeometry(0.046, 0.008, 6, 18), INK, [s * 0.062, 0.15, 0.17]); }
@@ -254,10 +294,29 @@ export class Street {
       if (id === 'auntie') { for (let k = 0; k < 13; k++) { const a = k * 0.55; m.ball(0.075, 0x4b2a4a, [Math.cos(a) * 0.13, 0.22 + (k % 3) * 0.035, Math.sin(a) * 0.12 - 0.04]); } m.ball(0.12, 0x4b2a4a, [0, 0.27, -0.03]); for (const s of [-1, 1]) m.ball(0.022, GOLD, [s * 0.165, 0.05, 0.01]); }
       if (id === 'uncle') { for (const s of [-1, 1]) m.ball(0.05, 0x8a8078, [s * 0.145, 0.16, -0.03], [0.6, 1.1, 1.3]); m.ball(0.03, 0x8a8078, [-0.03, 0.062, 0.158], [1.4, 0.5, 0.6]).ball(0.03, 0x8a8078, [0.03, 0.062, 0.158], [1.4, 0.5, 0.6]); }
       if (id === 'big') { m.add(new THREE.SphereGeometry(0.172, lod ? 9 : 18, lod ? 5 : 10, 0, 7, 0, 0.95), dark, [0, 0.13, -0.01], [-0.15, 0, 0]); if (!ko) m.box(0.26, 0.062, 0.03, INK, [0, 0.15, 0.158]); }
+      // 頭髮：半球形髮帽；帽子共用幾個零件
+      const hair = (c, cut = 1.25, tilt = -0.3, r = 0.175) => m.add(new THREE.SphereGeometry(r, lod ? 9 : 18, lod ? 5 : 10, 0, 7, 0, cut), c, [0, 0.13, -0.015], [tilt, 0, 0]);
+      const cap = (top, band) => m.tube(0.215, 0.172, 0.075, top, [0, 0.315, -0.01], [0.1, 0, 0]).tube(0.172, 0.17, 0.05, band, [0, 0.262, 0]).box(0.2, 0.02, 0.11, INK, [0, 0.232, 0.175], [0.3, 0, 0]);
+      const stache = c => { for (const s of [-1, 1]) m.ball(0.032, c, [s * 0.034, 0.062, 0.158], [1.4, 0.55, 0.6]); };
+      if (id === 'runner') { hair(0x4b2a1e); m.add(new THREE.TorusGeometry(0.166, 0.02, 6, 20), CREAM, [0, 0.215, 0], [Math.PI / 2 - 0.1, 0, 0]).ball(0.07, 0x4b2a1e, [0, 0.27, -0.17]).ball(0.055, 0x4b2a1e, [0, 0.16, -0.24], [0.8, 1.7, 0.8]); }
+      if (id === 'courier') { hair(0x19a7a0, 1.5, -0.2, 0.195); m.box(0.2, 0.025, 0.09, INK, [0, 0.235, 0.17], [0.25, 0, 0]).box(0.05, 0.12, 0.3, 0xffc21a, [0, 0.3, -0.03], [-0.1, 0, 0]); for (const s of [-1, 1]) m.box(0.016, 0.16, 0.02, INK, [s * 0.15, 0.04, 0.03], [0, 0, -s * 0.35]); }
+      if (id === 'manager') { hair(0x2a2320, 1.35, -0.32); m.ball(0.085, 0x2a2320, [0, 0.31, -0.1]).ball(0.026, 0xd8203a, [0, 0.03, 0.152], [1.3, 0.6, 0.5]); for (const s of [-1, 1]) m.add(new THREE.TorusGeometry(0.048, 0.009, 6, 16), RED, [s * 0.062, 0.15, 0.17]).ball(0.018, GOLD, [s * 0.165, 0.05, 0.01]); }
+      if (id === 'vendor') { m.add(new THREE.ConeGeometry(0.34, 0.2, lod ? 10 : 20), 0xe9c46a, [0, 0.31, 0]).tube(0.1, 0.18, 0.055, 0xc99a3e, [0, 0.33, 0]).tube(0.34, 0.34, 0.012, 0xc99a3e, [0, 0.21, 0]); stache(0x3a2a22); }
+      if (id === 'chef') { m.tube(0.17, 0.165, 0.1, 0xffffff, [0, 0.27, 0]); for (let k = 0; k < 6; k++) { const a = k * 1.05; m.ball(0.095, 0xffffff, [Math.cos(a) * 0.11, 0.4, Math.sin(a) * 0.11]); } m.ball(0.12, 0xffffff, [0, 0.44, 0]); stache(dark); m.ball(0.035, 0xf08a7a, [-0.1, 0.075, 0.11]).ball(0.035, 0xf08a7a, [0.1, 0.075, 0.11]); }
+      if (id === 'worker') { hair(0xffd23f, 1.45, -0.12, 0.195); m.tube(0.215, 0.225, 0.025, 0xffd23f, [0, 0.215, 0.02]).box(0.05, 0.05, 0.34, 0xffe88a, [0, 0.325, -0.01]).ball(0.13, 0x4a3a30, [0, 0.01, 0.03], [1.02, 0.6, 0.95]).ball(0.034, 0x5a1712, [0, 0.035, 0.155], [1.1, 0.4, 0.4]); }
+      if (id === 'mayor') { m.tube(0.15, 0.15, 0.24, INK, [0, 0.375, -0.01]).tube(0.23, 0.23, 0.028, INK, [0, 0.255, -0.01]).tube(0.154, 0.154, 0.05, RED, [0, 0.29, -0.01]); for (const s of [-1, 1]) m.ball(0.055, 0xcfc8ba, [s * 0.148, 0.15, -0.03], [0.6, 1.1, 1.2]).ball(0.045, 0xcfc8ba, [s * 0.045, 0.055, 0.155], [1.5, 0.6, 0.6]); }
+      if (id === 'president') { hair(0xd9d6cf, 1.2, -0.42, 0.182); m.ball(0.075, 0xd9d6cf, [0.06, 0.29, 0.06], [1.5, 0.6, 0.9]).ball(0.06, 0xd9d6cf, [-0.09, 0.27, 0.05], [1, 0.6, 0.9]); if (!ko) m.ball(0.036, 0xffffff, [0, 0.032, 0.15], [1.35, 0.42, 0.4]); }
+      if (id === 'police') { hair(dark, 1.3); cap(0x2d5a9a, 0xffffff); m.ball(0.036, GOLD, [0, 0.31, 0.18], [1, 1.1, 0.5]); }
+      if (id === 'bodyguard') { hair(dark, 1.0, -0.12); m.box(0.28, 0.05, 0.26, dark, [0, 0.29, -0.02]); if (!ko) m.box(0.28, 0.066, 0.03, INK, [0, 0.152, 0.158]); m.ball(0.02, 0xffffff, [0.165, 0.09, 0.02]); }
+      if (id === 'master') { hair(0xe8e4d8, 1.15, -0.35); m.ball(0.06, 0xe8e4d8, [0, 0.33, -0.06]).add(new THREE.TorusGeometry(0.167, 0.018, 6, 20), RED, [0, 0.212, 0], [Math.PI / 2 - 0.08, 0, 0]).box(0.035, 0.17, 0.012, RED, [0.04, 0.14, -0.18], [0.2, 0, 0.3]).add(new THREE.ConeGeometry(0.055, 0.2, 10), 0xe8e4d8, [0, -0.075, 0.125], [Math.PI - 0.15, 0, 0]); stache(0xe8e4d8); }
+      if (id === 'champ') { hair(dark, 1.0, -0.15); m.ball(0.05, dark, [0, 0.0, 0.125], [1.3, 0.8, 0.7]).box(0.06, 0.02, 0.02, GAUZE, [0.0, 0.135, 0.196]).box(0.05, 0.018, 0.02, TAPE, [0.085, 0.225, 0.14], [0, 0.4, 0.3]); }
+      if (id === 'admiral') { hair(0xcfc8ba, 1.3); cap(0xffffff, 0x22335f); m.tube(0.175, 0.175, 0.014, GOLD, [0, 0.245, 0]).ball(0.034, GOLD, [0, 0.31, 0.185], [1.5, 1, 0.5]).ball(0.128, 0xe8e4d8, [0, -0.005, 0.035], [1.02, 0.68, 0.95]).ball(0.034, 0x5a1712, [0, 0.03, 0.157], [1.1, 0.4, 0.4]); stache(0xe8e4d8); }
+      if (id === 'wrestler') { hair(RED, 1.75, -0.35, 0.174); m.ball(0.12, RED, [0, 0.0, 0.0], [1.15, 0.75, 1.05]); for (const s of [-1, 1]) m.ball(0.052, GOLD, [s * 0.062, 0.155, 0.123], [1.15, 1.05, 0.5]).ball(0.034, ko ? INK : 0xffffff, [s * 0.06, 0.15, 0.146], [1, ko ? 0.3 : 1, 0.5]).ball(0.016, INK, [s * 0.058, 0.15, 0.163], [1, 1, 0.5]); m.box(0.05, 0.17, 0.03, GOLD, [0, 0.27, 0.105], [-0.6, 0, 0]).ball(0.042, 0x5a1712, [0, 0.02, 0.13], [1.2, ko ? 1 : 0.45, 0.5]); }
       return m.build();
     };
     // 手臂朝下，支點在肩膀；腿的支點在髖部
-    const arm = new Merger(lod).tube(0.062 * Math.sqrt(w), 0.056, 0.28, L.sleeve || L.top, [0, -0.13, 0]).tube(0.05, 0.042, 0.28, L.sleeve || L.skin, [0, -0.38, 0]).ball(0.068, L.skin, [0, -0.55, 0.01]);
+    const arm = new Merger(lod).tube(0.062 * Math.sqrt(w), 0.056, 0.28, L.sleeve || L.top, [0, -0.13, 0]).tube(0.05, 0.042, 0.28, L.sleeve || L.skin, [0, -0.38, 0]).ball(L.fist ? 0.105 : 0.068, L.fist || L.skin, [0, -0.55, 0.01]);
+    if (id === 'worker' || id === 'vendor') arm.tube(0.064, 0.06, 0.1, L.top, [0, -0.22, 0]);
     if (id === 'uncle') arm.tube(0.066, 0.06, 0.28, L.skin, [0, -0.13, 0]);
     const leg = new Merger(lod).tube(0.095, 0.08, 0.4, L.legs, [0, -0.17, 0]).tube(0.066, 0.052, 0.4, L.shorts ? L.skin : L.legs, [0, -0.52, 0]).ball(0.085, L.shoe, [0, -0.76, 0.05], [0.8, 0.6, 1.45]);
     return (this.shapes[key] = { body: body.build(), head: head(false), ouch: head(true), arm: arm.build(), leg: leg.build(), w, tall: L.tall || 1 });
@@ -347,7 +406,7 @@ export class Street {
       if (d < 26) for (const w of p.wounds || []) {
         const W = WOUND[w], o = W.on === 'body' ? m.body : m.head;
         // 傷勢貼在頭或身體上；胖的人肚子比較前面，戴帽子的腫包要高一點
-        m4.compose(tmp.set((W.at[0]) * (W.on === 'body' ? s.w : 1), W.at[1] + (W.hat && (m.id === 'tourist' || m.id === 'hipster') ? 0.09 : 0), W.at[2] * (W.on === 'body' ? s.w : 1)), q.setFromEuler(eu.set(...(W.rot || [0, 0, 0]))), ONE);
+        m4.compose(tmp.set((W.at[0]) * (W.on === 'body' ? s.w : 1), W.at[1] + (W.hat && HATS.has(m.id) ? 0.09 : 0), W.at[2] * (W.on === 'body' ? s.w : 1)), q.setFromEuler(eu.set(...(W.rot || [0, 0, 0]))), ONE);
         this.batch('wound' + W.geo, () => WOUND_GEO[W.geo](), 80, false).push(m4.premultiply(o.matrixWorld));
       }
     }
@@ -381,11 +440,18 @@ export class Street {
     const run = p.speed > 2.7, cheer = p.state === 'cheer', w = t * (run ? 13 : 5.2 + p.pace * 2) + p.phase, stride = Math.min(1, p.speed / 0.8) * (run ? 0.95 : 0.55);
     const weak = 1 - Math.max(0, p.hp) / p.type.hp;      // 傷越重越站不直，走路一跛一跛
     const hurt = p.state === 'hurt' ? Math.max(0, 1 - p.t / 0.45) : 0, reel = p.state === 'hurt' ? Math.sin(p.t * 7) * 0.13 : 0, kick = a?.move === 'kick';
+    // 被打的樣子：依拳種不同。上勾拳整個人離地、頭往後仰；勾拳被打歪轉身；踢肚子會折起來
+    const h = p.hit, since = h ? g.time - h.at : 9, S = h?.side === 'L' ? 1 : -1;      // S：身體被打往哪一邊
+    const snap = since < 0.7 ? (1 - since / 0.7) * Math.min(1, since / 0.05) : 0, up = h?.type === 'upper' ? snap : 0, air = up ? Math.sin(Math.min(1, since / 0.44) * Math.PI) : 0;
+    const side = h?.type === 'hook' || h?.type === 'round' ? snap * S : 0, bend = h?.type === 'front' ? snap : 0, back = h?.type === 'straight' ? snap : 0;
+    const hx = -up * 1.15 - back * 0.55 + bend * 0.5, hz = -side * 0.75, hy = side * 0.75;
+    m.head.rotation.set(damp(m.head.rotation.x, hx, 38, dt), damp(m.head.rotation.y, hy, 38, dt), damp(m.head.rotation.z, hz, 38, dt)); m.ouch.rotation.copy(m.head.rotation);
+    m.root.position.y += air * 0.36; m.root.rotation.y += side * 0.55;
     m.tilt.position.y = 0.95 + Math.abs(Math.sin(w)) * 0.045 * stride + (cheer ? Math.abs(Math.sin(t * 7 + p.phase)) * 0.07 : 0);
-    m.tilt.rotation.x = damp(m.tilt.rotation.x, -hurt * 0.6 + (run ? 0.18 : weak > 0.5 && !a ? 0.2 : a?.stage === 'strike' ? (kick ? -0.35 : 0.22) : kick ? -0.2 : 0), 18, dt);
-    m.tilt.rotation.z = damp(m.tilt.rotation.z, dazed ? Math.sin(t * 5) * 0.2 : hurt * 0.3 + reel + weak * 0.16 * Math.sin(w), 14, dt);
+    m.tilt.rotation.x = damp(m.tilt.rotation.x, -up * 0.62 - back * 0.42 + bend * 0.85 - (h ? 0 : hurt * 0.6) + (run ? 0.18 : weak > 0.5 && !a ? 0.2 : a?.stage === 'strike' ? (kick ? -0.35 : 0.22) : kick ? -0.2 : 0), 18, dt);
+    m.tilt.rotation.z = damp(m.tilt.rotation.z, dazed && !up ? Math.sin(t * 5) * 0.2 : -side * 0.42 + reel + weak * 0.16 * Math.sin(w), 14, dt);
     for (const k of [-1, 1]) {
-      let lx = Math.sin(w) * k * stride, ly = 1;
+      let lx = Math.sin(w) * k * stride + air * (k > 0 ? -0.75 : -0.35), ly = 1;
       if (kick && k === -a.side) {       // 先抬腳，再往鏡頭踹
         const q = Math.min(1, a.t / (a.stage === 'windup' ? 0.35 : 0.12));
         if (a.stage === 'windup') lx = -1.2 * q; else { const out = a.t < 0.3 ? q : Math.max(0, 1 - (a.t - 0.3) * 5); lx = -2.15 * out; ly = 1 + 0.35 * out; }
@@ -393,7 +459,9 @@ export class Street {
       const leg = m.legs[k]; leg.rotation.x = kick ? damp(leg.rotation.x, lx, 26, dt) : lx; leg.scale.y = damp(leg.scale.y, ly, 30, dt);
       let rx = -Math.sin(w) * k * stride, rz = k * 0.13, sy = 1;
       if (cheer) { rx = -2.8 + Math.sin(t * 22 + k) * 0.3; rz = k * 0.35; }
+      else if (up > 0.15) { rx = -0.7 - air * 1.1; rz = k * 1.25; }      // 雙手甩開
       else if (dazed) rz = k * 0.5;
+      else if (g.guarding?.(p)) { rx = -2.05; rz = -k * 0.42; }
       else if (p.state === 'angry') { rx = -1.9; rz = -k * 0.25; }
       if (a && !kick && k === a.side * -1) {      // 路人面向玩家，左右相反
         const q = Math.min(1, a.t / (a.stage === 'windup' ? 0.35 : 0.12));

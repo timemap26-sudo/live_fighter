@@ -56,6 +56,17 @@ for (const fps of [15, 30, 60]) {
   });
 }
 
+test('各種上勾拳都認得：沉得淺、手肘帶高、往前伸、慢動作', () => {
+  const ways = [[{ el: [0.74, 0.85], wr: [0.36, 0.36] }, { el: [0.5, 0.4], wr: [0.1, -0.5] }], [{ el: [0.7, 0.9], wr: [0.4, 0.8] }, { el: [0.45, -0.05], wr: [0.1, -0.85] }],
+    [{ el: [0.65, 0.95], wr: [0.4, 0.75] }, { el: [0.45, 0.25], wr: [0.15, -0.2] }], [{ el: [0.8, 0.95], wr: [0.7, 1.6] }, { el: [0.45, 0.2], wr: [0.1, -0.6] }]];
+  for (const fps of [15, 30]) for (const s of ['L', 'R']) for (const ms of [110, 180]) ways.forEach(([dip, rise], i) =>
+    assert.deepEqual(new Player(fps).ready().to(arm(s, dip), ms).to(arm(s, rise), ms).hold(80).to(GUARD, 170).hold(400).punches(), [s + ':upper'], `第 ${i} 種 ${fps}fps ${ms}ms`));
+});
+
+test('從低一點的地方打直拳，不會變成上勾拳', () => {
+  for (const fps of [15, 30]) assert.deepEqual(new Player(fps).ready().to(arm('R', { el: [0.75, 0.9], wr: [0.4, 0.4] }), 120).to(arm('R', STRAIGHT), 120).hold(80).to(GUARD, 170).hold(400).punches(), ['R:straight']);
+});
+
 test('一二連打算兩拳', () => {
   const p = new Player().ready().to(arm('L', STRAIGHT), 100).to({ ...GUARD, R: STRAIGHT }, 170).to(GUARD, 150).hold(300);
   assert.deepEqual(p.punches(), ['L:straight', 'R:straight']);

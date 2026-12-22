@@ -308,9 +308,10 @@ export class Arena {
     const kick = isKick(e.type), p = this.street.aim(kick ? 1.15 : 1.62), right = V(Math.cos(this.street.game.yaw), 0, -Math.sin(this.street.game.yaw));
     const toMe = V(this.cam.position.x - p.x, 0, this.cam.position.z - p.z).normalize();
     p.addScaledVector(toMe, 0.3).addScaledVector(right, (e.side === 'L' ? -1 : 1) * (kick ? 0.3 : 0.2)); p.y += 0.1;
-    const big = e.ko || kick;
+    const upper = e.type === 'upper', big = e.ko || kick || upper;
+    if (upper) p.y += 0.12;
     this.burst(kick ? '踢' : e.ko || e.type === 'upper' ? '轟' : e.type === 'hook' ? '碰' : '咚', p, big ? 0.34 : 0.22, big ? '#ffc21a' : '#e5341d');
-    this.spray(p, { x: -toMe.x, y: 0.6, z: -toMe.z }, big ? 14 : 6);
+    this.spray(p, { x: -toMe.x * (upper ? 0.4 : 1), y: upper ? 2.2 : 0.6, z: -toMe.z * (upper ? 0.4 : 1) }, big ? 14 : 6);
     this.shake = Math.max(this.shake, big ? 0.55 : 0.25); this.freeze = big ? 0.07 : 0.035;
   }
 
@@ -361,6 +362,11 @@ export class Arena {
     this.excite = Math.min(1.4, this.excite + 0.35);
   }
   onOppBlock(e) {
+    if (this.inStreet) {
+      this.street.hold(e.ped);
+      const p = this.street.aim(1.55), k = V(this.cam.position.x - p.x, 0, this.cam.position.z - p.z).normalize();
+      this.burst('防', p.addScaledVector(k, 0.42), 0.18, '#1f8a7a'); this.shake = Math.max(this.shake, 0.1); return;
+    }
     this.boxer.block();
     const p = isKick(e.type) ? this.bellyPos() : this.headPos(); p.z += 0.32; p.x += e.side === 'L' ? -0.12 : 0.12;
     this.burst('防', p, 0.27, '#1f8a7a'); this.shake = Math.max(this.shake, 0.1);
