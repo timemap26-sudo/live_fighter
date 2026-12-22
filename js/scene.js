@@ -232,7 +232,7 @@ export class Arena {
 
   // ---------- 街頭亂鬥 ----------
   enterStreet(game) {
-    this.street ||= new Street(this.scene);
+    this.street ||= new Street(this.scene); this.street.camera = this.cam;
     this.street.enter(game); this.setPlace(true);
     this.streetYaw = game.yaw;
   }
@@ -240,7 +240,7 @@ export class Arena {
   setPlace(street) {
     this.ring.visible = !street;
     this.scene.background.setHex(street ? SKY : 0x0b3f3c); this.scene.fog.color.setHex(street ? SKY : 0x0b3f3c);
-    this.scene.fog.near = street ? 16 : 6; this.scene.fog.far = street ? 46 : 15;
+    this.scene.fog.near = street ? 24 : 6; this.scene.fog.far = street ? 72 : 15;
     this.cam.far = street ? 130 : 40; this.cam.updateProjectionMatrix();
     const c = this.key.shadow.camera, r = street ? 8 : 2.5;
     Object.assign(c, { left: -r, right: r, top: street ? 8 : 3, bottom: street ? -8 : -2, near: 1, far: street ? 26 : 11 }); c.updateProjectionMatrix();
