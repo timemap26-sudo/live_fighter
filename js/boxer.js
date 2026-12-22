@@ -17,7 +17,7 @@ export function toon(color, extra = {}) {
   return new THREE.MeshToonMaterial({ color, gradientMap: ramp, ...extra });
 }
 
-const ink = new THREE.MeshBasicMaterial({ color: 0x1b1512, side: THREE.BackSide });
+export const ink = new THREE.MeshBasicMaterial({ color: 0x1b1512, side: THREE.BackSide });
 ink.onBeforeCompile = s => {
   s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = position + normalize(normal) * 0.011;');
 };
