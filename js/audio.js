@@ -43,6 +43,7 @@ export class Sound {
     this.noise(0.07, strong ? 0.3 : 0.2, 750, 0.7, 'lowpass', 250);
   }
   kick() { this.tone(120, 34, 0.34, 1); this.noise(0.1, 0.3, 600, 0.6, 'lowpass', 200); }
+  fly() { this.tone(300, 1500, 0.55, 0.16, 'triangle', 0.05); this.tone(1800, 2400, 0.25, 0.09, 'sine', 1.7); }
   block() { this.tone(135, 70, 0.1, 0.45, 'triangle'); this.noise(0.05, 0.12, 600, 0.7, 'lowpass', 250); }
   hurt() { this.tone(105, 36, 0.32, 1); this.noise(0.12, 0.25, 600, 0.6, 'lowpass', 180); }
   warn(heavy) { heavy ? (this.tone(330, 660, 0.2, 0.26, 'triangle'), this.tone(330, 660, 0.2, 0.22, 'triangle', 0.13)) : this.tone(620, 760, 0.09, 0.16, 'triangle'); }

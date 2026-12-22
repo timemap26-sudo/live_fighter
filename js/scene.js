@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three/three.module.js';
 import { Boxer, makeGlove, outlined, toon, damp, starShape } from './boxer.js';
 import { MOVES, isKick } from './fight.js';
+import { Street, SKY } from './street-scene.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const EYE = V(0, 1.6, 1.42);
@@ -17,6 +18,7 @@ export class Arena {
     this.scene.fog = new THREE.Fog(0x0b3f3c, 6, 15);
     this.cam = new THREE.PerspectiveCamera(58, 1, 0.05, 40);
     this.scene.add(this.cam);
+    this.ring = new THREE.Group(); this.scene.add(this.ring);
     this.t = 0; this.shake = 0; this.freeze = 0; this.red = 0;
     this.view = { x: 0, y: 0, roll: 0 };
     this.input = { lean: 0, duck: 0, guard: false, hands: null };
@@ -42,14 +44,14 @@ export class Arena {
   setQuality(q) { if (q !== this.quality) { this.quality = q; this.resize(); } }
 
   buildRing() {
-    const s = this.scene;
+    const s = this.scene, ring = this.ring;
     s.add(new THREE.HemisphereLight(0xfff4dc, 0x2f6f68, 1.5));
     const key = new THREE.DirectionalLight(0xfff0d0, 2.6);
     key.position.set(1.8, 5, 3.2); key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
     Object.assign(key.shadow.camera, { left: -2.5, right: 2.5, top: 3, bottom: -2, near: 1, far: 11 });
     key.shadow.bias = -0.002; key.shadow.normalBias = 0.03;
-    s.add(key, key.target);
+    s.add(key, key.target); this.key = key;
     // 地板：中央印拳套標誌
     const c = document.createElement('canvas'); c.width = c.height = 1024;
     const g = c.getContext('2d');
@@ -65,18 +67,18 @@ export class Arena {
     floor.receiveShadow = true;
     const apron = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1, 6.8), toon(RED)); apron.position.y = -0.51;
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(50, 50).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x072d2b })); ground.position.y = -1;
-    s.add(floor, apron, ground);
+    ring.add(floor, apron, ground);
     // 角柱與圍繩
     const R = 2.95;
     [[-1, -1, RED], [1, -1, 0x1c5fa8], [1, 1, RED], [-1, 1, 0x1c5fa8]].forEach(([x, z, col]) => {
-      const post = outlined(new THREE.CylinderGeometry(0.075, 0.075, 1.5, 16), toon(0x8b9490)); post.position.set(x * R, 0.75, z * R); s.add(post);
-      const pad = outlined(new THREE.BoxGeometry(0.2, 1.05, 0.2), toon(col)); pad.position.set(x * (R - 0.1), 0.82, z * (R - 0.1)); pad.rotation.y = Math.PI / 4; s.add(pad);
+      const post = outlined(new THREE.CylinderGeometry(0.075, 0.075, 1.5, 16), toon(0x8b9490)); post.position.set(x * R, 0.75, z * R); ring.add(post);
+      const pad = outlined(new THREE.BoxGeometry(0.2, 1.05, 0.2), toon(col)); pad.position.set(x * (R - 0.1), 0.82, z * (R - 0.1)); pad.rotation.y = Math.PI / 4; ring.add(pad);
     });
     [[0.45, RED], [0.82, CREAM], [1.19, 0x1c5fa8]].forEach(([y, col]) => {
       for (let i = 0; i < 4; i++) {
         const rope = outlined(new THREE.CylinderGeometry(0.024, 0.024, R * 2, 10), toon(col));
         rope.rotation.set(i % 2 ? Math.PI / 2 : 0, 0, i % 2 ? 0 : Math.PI / 2);
-        rope.position.set(i === 1 ? R : i === 3 ? -R : 0, y, i === 0 ? -R : i === 2 ? R : 0); s.add(rope);
+        rope.position.set(i === 1 ? R : i === 3 ? -R : 0, y, i === 0 ? -R : i === 2 ? R : 0); ring.add(rope);
       }
     });
     // 頂棚：一串串燈籠
@@ -90,7 +92,7 @@ export class Arena {
       m.add(body);
       for (const s2 of [-1, 1]) { const k = new THREE.Mesh(cap, new THREE.MeshBasicMaterial({ color: 0x3a1a10 })); k.position.y = s2 * 0.165; m.add(k); }
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: 0xff8a4a, transparent: true, opacity: 0.34, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); sp.scale.setScalar(1.15); m.add(sp);
-      m.position.set(x, y, z); m.userData.p = i * 0.8 + row; s.add(m); this.lanterns.push(m);
+      m.position.set(x, y, z); m.userData.p = i * 0.8 + row; ring.add(m); this.lanterns.push(m);
     }
   }
 
@@ -115,7 +117,7 @@ export class Arena {
       this.heads.setColorAt(i, new THREE.Color(skin[i % 3]).multiplyScalar(0.7));
     }
     this.crowd.frustumCulled = this.heads.frustumCulled = false;
-    this.scene.add(this.crowd, this.heads);
+    this.ring.add(this.crowd, this.heads);
     this.updateCrowd();
   }
 
@@ -180,7 +182,7 @@ export class Arena {
     }
   }
 
-  bellyPos() { return this.boxer.body.localToWorld(V(0, 1.1, 0.12)); }
+  bellyPos() { if (this.inStreet) return this.street.aim(1.1); return this.boxer.body.localToWorld(V(0, 1.1, 0.12)); }
 
   buildFx() {
     this.fx = [];
@@ -220,15 +222,64 @@ export class Arena {
 
   setOpponent(opp) {
     if (this.boxer) {
-      this.scene.remove(this.boxer.root);
+      this.ring.remove(this.boxer.root);
       this.boxer.root.traverse(o => { o.geometry?.dispose(); if (o.material && o.material.side !== THREE.BackSide) o.material.dispose(); });
     }
     this.boxer = new Boxer(opp.look);
     this.boxer.root.scale.setScalar(opp.look.bulk > 1.25 ? 1.05 : 1);
-    this.scene.add(this.boxer.root);
+    this.ring.add(this.boxer.root);
   }
 
-  headPos() { return this.boxer.head.getWorldPosition(V(0, 0, 0)); }
+  // ---------- 街頭亂鬥 ----------
+  enterStreet(game) {
+    this.street ||= new Street(this.scene);
+    this.street.enter(game); this.setPlace(true);
+    this.streetYaw = game.yaw;
+  }
+  leaveStreet() { if (this.street?.game) { this.street.leave(); this.setPlace(false); } }
+  setPlace(street) {
+    this.ring.visible = !street;
+    this.scene.background.setHex(street ? SKY : 0x0b3f3c); this.scene.fog.color.setHex(street ? SKY : 0x0b3f3c);
+    this.scene.fog.near = street ? 16 : 6; this.scene.fog.far = street ? 46 : 15;
+    this.cam.far = street ? 130 : 40; this.cam.updateProjectionMatrix();
+    const c = this.key.shadow.camera, r = street ? 8 : 2.5;
+    Object.assign(c, { left: -r, right: r, top: street ? 8 : 3, bottom: street ? -8 : -2, near: 1, far: street ? 26 : 11 }); c.updateProjectionMatrix();
+    if (!street) { this.key.position.set(1.8, 5, 3.2); this.key.target.position.set(0, 0, 0); }
+    this.fx.forEach(f => this.scene.remove(f.s)); this.fx = [];
+  }
+  get inStreet() { return !!this.street?.game; }
+
+  onStreetHit(e) {
+    this.street.hold(e.ped);
+    const kick = isKick(e.type), p = this.street.aim(kick ? 1.15 : 1.62), right = V(Math.cos(this.street.game.yaw), 0, -Math.sin(this.street.game.yaw));
+    const toMe = V(this.cam.position.x - p.x, 0, this.cam.position.z - p.z).normalize();
+    p.addScaledVector(toMe, 0.3).addScaledVector(right, (e.side === 'L' ? -1 : 1) * (kick ? 0.3 : 0.2)); p.y += 0.1;
+    const big = e.ko || kick;
+    this.burst(kick ? '踢' : e.ko || e.type === 'upper' ? '轟' : e.type === 'hook' ? '碰' : '咚', p, big ? 0.55 : 0.36, big ? '#ffc21a' : '#e5341d');
+    this.spray(p, { x: -toMe.x, y: 0.6, z: -toMe.z }, big ? 14 : 6);
+    this.shake = Math.max(this.shake, big ? 0.55 : 0.25); this.freeze = big ? 0.07 : 0.035;
+  }
+
+  renderStreet(dt) {
+    const { cam, view, input } = this, g = this.street.game;
+    this.shake = Math.max(0, this.shake - dt * 3.2); this.red = Math.max(0, this.red - dt * 2.4); this.orbit = damp(this.orbit, 0, 6, dt);
+    const lean = THREE.MathUtils.clamp(input.lean || 0, -1.7, 1.7), k = g.act ? 1 : 0.35;      // 閃躲時身體移得多，轉彎時只微微傾斜
+    view.x = damp(view.x, lean * 0.3 * k, 14, dt);
+    view.y = damp(view.y, -THREE.MathUtils.clamp(input.duck || 0, 0, 1.7) * 0.3, 14, dt);
+    view.roll = damp(view.roll, -lean * 0.05, 10, dt);
+    let d = g.yaw - this.streetYaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+    this.streetYaw += d * (1 - Math.exp(-dt * 14));
+    const y = this.streetYaw, sh = this.shake * 0.035, bob = Math.sin(g.walked * 4.4) * 0.028 * Math.min(1, g.speed / 1.5);
+    cam.position.set(g.x + Math.cos(y) * view.x + Math.sin(this.t * 71) * sh, 1.6 + view.y + bob + Math.sin(this.t * 83) * sh, g.z - Math.sin(y) * view.x);
+    cam.rotation.set(-0.045, y, view.roll, 'YXZ');
+    this.key.position.set(g.x + 5, 12, g.z + 5); this.key.target.position.set(g.x - Math.sin(y) * 4, 0, g.z - Math.cos(y) * 4);
+    this.street.update(dt, this.t);
+    cam.updateMatrixWorld();
+    this.updateGloves(dt); this.updateLegs(dt); this.updateFx(dt);
+    this.renderer.render(this.scene, cam);
+  }
+
+  headPos() { if (this.inStreet) return this.street.aim(1.62); return this.boxer.head.getWorldPosition(V(0, 0, 0)); }
 
   throwPunch(side, type) {
     if (isKick(type)) { Object.assign(this.kicks[side], { t: 0, type }); return; }
@@ -270,6 +321,7 @@ export class Arena {
   render(dt, act, state) {
     this.t += dt;
     if (this.freeze > 0) { this.freeze -= dt; dt *= 0.08; }
+    if (this.inStreet) return this.renderStreet(dt);
     const { cam, view, input } = this;
     this.shake = Math.max(0, this.shake - dt * 3.2); this.red = Math.max(0, this.red - dt * 2.4);
     this.excite = Math.max(0, this.excite - dt * 0.35);

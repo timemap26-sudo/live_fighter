@@ -35,11 +35,12 @@
   <p id="blurb"></p>
   <div class="row">
     <button id="btn-fight" class="big">開打</button>
+    <button id="btn-street" class="big street">街頭亂鬥</button>
     <button id="btn-drill" class="alt">暖身教學</button>
   </div>
   <div class="row small">
     <button id="btn-sound" class="link" aria-pressed="true">音效：開</button>
-    <button id="btn-touch" class="link">不用鏡頭，用觸控玩</button>
+    <button id="btn-touch" class="link" aria-pressed="false">操控：鏡頭</button>
   </div>
   <p class="note">影像只在這台裝置上即時運算，不會錄影也不會上傳。</p>
 </main>
@@ -66,9 +67,9 @@
 <!-- 比賽資訊 -->
 <section id="hud" class="screen" aria-live="off">
   <div class="top">
-    <div class="side me"><b>你</b><div class="hp"><i id="hp-me"></i></div><div class="st"><i id="stamina"></i></div></div>
+    <div class="side me"><b id="me-name">你</b><strong id="score">0</strong><div class="hp"><i id="hp-me"></i></div><div class="st"><i id="stamina"></i></div></div>
     <div class="clock"><span id="round">第 1 回合</span><strong id="clock">60</strong></div>
-    <div class="side foe"><b id="foe-name"></b><div class="hp"><i id="hp-foe"></i></div><div class="downs" id="downs"></div></div>
+    <div class="side foe"><b id="foe-name"></b><strong id="flown">0</strong><div class="hp"><i id="hp-foe"></i></div><div class="downs" id="downs"></div></div>
   </div>
   <div id="lesson" hidden>
     <div><h2 id="lesson-title"></h2><p id="lesson-text"></p></div>

@@ -1,0 +1,258 @@
+// 街頭亂鬥：在無限延伸的棋盤街道上自由走動，把路人打飛。純邏輯，不碰畫面。
+// 座標：玩家 yaw = 0 面向 -z；路人的 face 為面向 +z 起算的角度。
+import { MOVES, isKick } from './fight.js';
+
+export const BLOCK = 24;            // 一個街區的週期（含馬路）
+export const ROAD = 4;              // 馬路中心到騎樓邊的距離
+export const START_TIME = 60;
+const REACH = 2.45, KICK_REACH = 2.8, STOP = 1.65, STRIKE = 0.17, GRACE = 0.1;
+
+export const wrap = v => v - BLOCK * Math.round(v / BLOCK);
+const open = (x, z, m) => Math.abs(wrap(x)) <= m || Math.abs(wrap(z)) <= m;
+const angle = a => Math.atan2(Math.sin(a), Math.cos(a));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// brave：被惹到時還手的機率
+export const PEDS = [
+  { id: 'office', name: '上班族', hp: 7, pts: 100, brave: 0.1, n: 3 },
+  { id: 'tourist', name: '觀光客', hp: 7, pts: 100, brave: 0, n: 3 },
+  { id: 'hipster', name: '文青', hp: 9, pts: 120, brave: 0.2, n: 2 },
+  { id: 'auntie', name: '菜市場阿姨', hp: 11, pts: 200, brave: 0.7, n: 2, moves: ['jab', 'hook'] },
+  { id: 'uncle', name: '吊嘎阿伯', hp: 13, pts: 200, brave: 0.8, n: 2, moves: ['jab', 'cross'] },
+  { id: 'big', name: '大隻佬', hp: 26, pts: 400, brave: 1, n: 1, moves: ['cross', 'hook'] },
+];
+const DMG = { straight: 4.2, hook: 5.2, upper: 6.6, front: 9, round: 10 };
+
+export class StreetGame {
+  constructor({ rng = Math.random, count = 20 } = {}) {
+    Object.assign(this, { rng, count });
+    this.events = []; this.time = 0; this.clock = START_TIME; this.phase = 'idle';
+    this.x = 0; this.z = 0; this.yaw = 0; this.speed = 0; this.runUntil = -9; this.walked = 0;
+    this.input = { guard: false, dodge: '', lean: 0 };
+    this.seen = { guard: -9, left: -9, right: -9, down: -9 };
+    this.act = null; this.queue = []; this.nextAttack = 3;
+    this.score = 0; this.chain = 0; this.lastKo = -9; this.ids = 0;
+    this.stats = { thrown: 0, kicks: 0, landed: 0, ko: 0, bestChain: 0, dodged: 0, blocked: 0, far: 0 };
+    this.peds = [];
+    for (let i = 0; i < count; i++) this.spawn(i < 3 ? 5 + i * 4 : 0);
+  }
+
+  emit(kind, d = {}) { this.events.push({ kind, ...d }); }
+  drain() { const e = this.events; this.events = []; return e; }
+  start() { this.phase = 'fight'; this.emit('streetStart'); }
+  step() { this.runUntil = this.time + 0.85; }        // 原地踏步一下，就快走一小段
+  get running() { return this.time < this.runUntil; }
+
+  // ahead > 0：放在正前方這個距離；否則隨機放在周圍的街上
+  spawn(ahead = 0) {
+    const r = this.rng, bag = PEDS.flatMap(t => Array(t.n).fill(t));
+    let x = 0, z = 0;
+    for (let i = 0; i < 30; i++) {
+      // 多半出現在前方，才不會走半天沒人
+      const d = ahead || 11 + r() * 13, a = this.yaw + (ahead ? (r() - 0.5) * 0.2 : (r() - 0.5) * (r() < 0.65 ? 1.3 : 6.28));
+      x = this.x - Math.sin(a) * d; z = this.z - Math.cos(a) * d;
+      if (open(x, z, ROAD - 0.6)) break;
+      // 落在建築裡就推到最近的馬路
+      if (Math.abs(wrap(x)) < Math.abs(wrap(z))) x += clamp(wrap(x), -2.8, 2.8) - wrap(x); else z += clamp(wrap(z), -2.8, 2.8) - wrap(z);
+      if (Math.hypot(x - this.x, z - this.z) > 8) break;
+    }
+    const alongX = Math.abs(wrap(z)) < Math.abs(wrap(x));
+    const type = ahead ? PEDS[Math.floor(r() * 3)] : bag[Math.floor(r() * bag.length)];
+    const dir = (alongX ? Math.PI / 2 : 0) + (r() < 0.5 ? Math.PI : 0);
+    const p = { id: ++this.ids, type, x, z, dir, face: dir, hp: type.hp, state: 'walk', t: 0, pace: 0.6 + r() * 0.6, phase: r() * 6, speed: 0 };
+    this.peds.push(p);
+    return p;
+  }
+
+  update(dt) {
+    dt = Math.min(dt, 0.1);
+    if (this.phase !== 'fight') return;
+    this.time += dt; this.clock -= dt;
+    const i = this.input, now = this.time;
+    if (i.guard) this.seen.guard = now;
+    if (i.dodge) this.seen[i.dodge] = now;
+    if (this.chain && now - this.lastKo > 6) this.chain = 0;
+    this.walk(dt);
+    for (const p of this.peds) this.move(p, dt);
+    for (const q of this.queue.filter(q => now >= q.at)) this.land(q);
+    this.queue = this.queue.filter(q => now < q.at);
+    this.fight();
+    this.peds = this.peds.filter(p => p.state === 'fly' ? p.t < 2.6 : Math.hypot(p.x - this.x, p.z - this.z) < (Math.abs(this.rel(p).a) > 1.8 ? 13 : 27));
+    while (this.peds.length < this.count) this.spawn();
+    // 太久沒遇到人，就讓一位從前面走過來
+    if (this.target(4)) this.lonely = now;
+    else if (now - (this.lonely ?? 0) > 5) { this.lonely = now - 2; const p = this.spawn(7.5); p.dir = p.face = angle(this.yaw); }
+    if (this.clock <= 0) { this.clock = 0; this.act = null; this.phase = 'over'; this.emit('over', { result: 'win', by: 'points' }); }
+  }
+
+  rel(p) {
+    const dx = p.x - this.x, dz = p.z - this.z;
+    return { d: Math.hypot(dx, dz), a: angle(Math.atan2(-dx, -dz) - this.yaw) };
+  }
+
+  // 前方打得到的人；沒有就是 null
+  target(reach = REACH) {
+    let best = null, score = 1e9;
+    for (const p of this.peds) {
+      if (p.state === 'fly') continue;
+      const { d, a } = this.rel(p);
+      if (d < reach && Math.abs(a) < 0.95 && d + Math.abs(a) < score) { best = p; score = d + Math.abs(a); }
+    }
+    return best;
+  }
+
+  walk(dt) {
+    const near = this.act ? this.act.ped : this.target(3);
+    const lean = this.act ? 0 : this.input.lean || 0;       // 有人要打你時，傾斜是閃躲，不是轉彎
+    let turn = 0;
+    if (Math.abs(lean) > 0.4) turn = -Math.sign(lean) * Math.min(1.5, (Math.abs(lean) - 0.4) * 1.9 + 0.25);
+    else {
+      // 沒在轉彎時幫忙對準：先看近的路人，沒有人就順著街道走
+      let aim = null, best = 13;
+      for (const p of this.peds) {
+        if (p.state === 'fly') continue;
+        const { d, a } = this.rel(p);
+        if (Math.abs(a) < (d < 3 ? 1.7 : 0.8) && d < best) { best = d; aim = a; }
+      }
+      if (this.act) aim = this.rel(this.act.ped).a;
+      if (aim != null) turn = clamp(aim * 3, -1.8, 1.8);
+      else {
+        const quarter = Math.PI / 2;
+        turn = clamp(angle(Math.round(this.yaw / quarter) * quarter - this.yaw) * 1.6, -0.8, 0.8);
+      }
+    }
+    const blocked = near && this.rel(near).d < STOP;
+    const want = this.act || blocked ? 0 : this.running ? 3.8 : 2.2;
+    this.speed += (want - this.speed) * (1 - Math.exp(-dt * (want ? 5 : 12)));
+    const mx = -Math.sin(this.yaw) * this.speed * dt, mz = -Math.cos(this.yaw) * this.speed * dt, ox = this.x, oz = this.z;
+    const hitX = !open(this.x + mx, this.z, ROAD); if (!hitX) this.x += mx;
+    const hitZ = !open(this.x, this.z + mz, ROAD); if (!hitZ) this.z += mz;
+    if (hitX || hitZ) {
+      // 撞到店面就貼著走，並轉向街道的方向
+      const along = hitX ? (Math.cos(this.yaw) >= 0 ? 0 : Math.PI) : (Math.sin(this.yaw) >= 0 ? Math.PI / 2 : -Math.PI / 2);
+      turn = clamp(angle(along - this.yaw) * 4, -2.4, 2.4);
+    }
+    this.yaw = angle(this.yaw + turn * dt);
+    this.walked += Math.hypot(this.x - ox, this.z - oz);
+  }
+
+  move(p, dt) {
+    p.t += dt;
+    if (p.state === 'fly') return;
+    const { d, a } = this.rel(p), toMe = Math.atan2(this.x - p.x, this.z - p.z);
+    let want = 0, face = p.dir;
+    if (p.state === 'walk') {
+      // 走到玩家面前會停下來看
+      const facing = d < 2.6 && Math.abs(a) < 1;
+      want = facing ? 0 : p.pace; if (facing) face = toMe;
+    } else if (p.state === 'flee') {
+      p.dir = this.away(p); face = p.dir; want = 2.7;
+      if (p.t > 3) this.set(p, 'tired');
+    } else if (p.state === 'tired') { face = d < 5 ? toMe : p.dir; if (p.t > 2.5) this.set(p, d < 9 ? 'flee' : 'walk'); }
+    else if (p.state === 'angry') { face = toMe; want = d > STOP + 0.15 ? 2 : 0; if (d > 16) this.set(p, 'walk'); }
+    else if (p.state === 'hurt') { face = toMe; if (p.t > 0.45) this.set(p, p.mad ? 'angry' : 'flee'); }
+    p.face = angle(p.face + clamp(angle(face - p.face), -7 * dt, 7 * dt));
+    p.speed += (want - p.speed) * (1 - Math.exp(-dt * 8));
+    const h = p.state === 'angry' ? toMe : p.dir, mx = Math.sin(h) * p.speed * dt, mz = Math.cos(h) * p.speed * dt;
+    if (open(p.x + mx, p.z + mz, ROAD - 0.3)) { p.x += mx; p.z += mz; }
+    else if (p.state !== 'angry') p.dir = angle(p.dir + (this.rng() < 0.5 ? 1 : -1) * Math.PI / 2);
+    else { p.x += clamp(this.x - p.x, -1, 1) * dt; p.z += clamp(this.z - p.z, -1, 1) * dt; }
+    // 路口隨機轉彎
+    const mid = Math.abs(wrap(p.x)) < 0.6 && Math.abs(wrap(p.z)) < 0.6;
+    if (mid && !p.mid && p.state === 'walk' && this.rng() < 0.5) p.dir = angle(p.dir + (this.rng() < 0.5 ? 1 : -1) * Math.PI / 2);
+    p.mid = mid;
+    // 不要疊在玩家或別人身上
+    if (d < 1.05 && d > 0.01) { p.x += (p.x - this.x) / d * (1.05 - d); p.z += (p.z - this.z) / d * (1.05 - d); }
+    for (const q of this.peds) {
+      if (q === p || q.state === 'fly') continue;
+      const dx = p.x - q.x, dz = p.z - q.z, e = Math.hypot(dx, dz);
+      if (e < 0.8 && e > 0.01) { p.x += dx / e * dt * 1.2; p.z += dz / e * dt * 1.2; }
+    }
+  }
+
+  set(p, s) { p.state = s; p.t = 0; }
+
+  // 四個方向裡，離玩家最遠又走得通的
+  away(p) {
+    let best = p.dir, far = -1;
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2, x = p.x + Math.sin(a) * 1.2, z = p.z + Math.cos(a) * 1.2;
+      const s = open(x, z, ROAD - 0.4) ? Math.hypot(x - this.x, z - this.z) + (Math.abs(angle(a - p.dir)) < 0.1 ? 0.5 : 0) : -1;
+      if (s > far) { far = s; best = a; }
+    }
+    return best;
+  }
+
+  punch({ side, type, power = 1 }) {
+    if (this.phase !== 'fight') { this.emit('air', { side, type }); return; }
+    this.stats.thrown++;
+    const kick = isKick(type); if (kick) this.stats.kicks++;
+    this.emit('throw', { side, type });
+    this.queue.push({ at: this.time + (kick ? 0.13 : 0.07), side, type, power });
+  }
+
+  land({ side, type, power }) {
+    const kick = isKick(type), p = this.target(kick ? KICK_REACH : REACH);
+    if (!p) return;
+    const mad = this.act?.ped === p, dmg = DMG[type] * power * (p.dazed > this.time ? 2 : 1);
+    p.hp -= dmg; this.stats.landed++;
+    if (mad && this.act.stage === 'windup' && (kick || !MOVES[this.act.move].heavy)) this.endAttack();
+    const ko = p.hp <= 0;
+    this.emit('hit', { side, type, dmg, ped: p, ko, combo: 0 });
+    if (ko) this.ko(p, side, type, power); else { if (this.act?.ped !== p) this.set(p, 'hurt'); p.mad ??= this.rng() < p.type.brave; }
+    // 旁邊的人看到了：膽小的跑，帶種的圍過來
+    for (const q of this.peds) {
+      if (q === p || q.state !== 'walk' || Math.hypot(q.x - p.x, q.z - p.z) > 9) continue;
+      q.mad ??= this.rng() < q.type.brave * 0.7;
+      if (q.mad) this.set(q, 'angry'); else if (this.rng() < 0.45) this.set(q, 'flee');
+    }
+  }
+
+  ko(p, side, type, power) {
+    if (this.act?.ped === p) this.endAttack();
+    this.set(p, 'fly');
+    this.chain = this.time - this.lastKo < 6 ? Math.min(this.chain + 1, 9) : 1;
+    this.lastKo = this.time;
+    const pts = p.type.pts * Math.min(5, this.chain), far = Math.round((isKick(type) ? 34 : type === 'upper' ? 28 : 16) * power * (0.8 + this.rng() * 0.6));
+    const s = side === 'L' ? -1 : 1, a = this.yaw + (type === 'hook' || type === 'round' ? -s * 0.26 : -s * 0.06);
+    p.fly = { vx: -Math.sin(a) * (9 + far * 0.2), vz: -Math.cos(a) * (9 + far * 0.2), vy: 5.2 + far * 0.09, x: p.x, z: p.z, spin: (this.rng() < 0.5 ? -1 : 1) * (7 + this.rng() * 6) };
+    this.score += pts;
+    const bonus = clamp(3 - this.time / 45, 0.6, 3);        // 越後面加時越少，總會結束
+    this.clock = Math.min(99, this.clock + bonus);
+    const st = this.stats; st.ko++; st.bestChain = Math.max(st.bestChain, this.chain); st.far = Math.max(st.far, far);
+    this.emit('ko', { ped: p, pts, far, chain: this.chain, type });
+  }
+
+  // ---------- 路人還手：一次只有一個人出手 ----------
+  endAttack() { this.act = null; this.nextAttack = this.time + 0.9 + this.rng() * 1.3; }
+
+  fight() {
+    const now = this.time, a = this.act;
+    if (!a) {
+      if (now < this.nextAttack) return;
+      const p = this.peds.find(q => q.state === 'angry' && !(q.dazed > now) && this.rel(q).d < STOP + 0.5 && Math.abs(this.rel(q).a) < 1.2);
+      if (!p) return;
+      const ms = p.type.moves || ['jab'], move = ms[Math.floor(this.rng() * ms.length)], windup = MOVES[move].windup * 1.05;
+      this.act = { ped: p, move, side: this.rng() < 0.5 ? -1 : 1, windup, stage: 'windup', at: now, t: 0 };
+      this.emit('windup', { move, side: this.act.side, windup, answer: MOVES[move].answer });
+      return;
+    }
+    a.t = now - a.at;
+    if (a.stage === 'windup' && a.t >= a.windup) { a.stage = 'strike'; a.at = now; a.t = 0; this.emit('swing', { move: a.move }); }
+    else if (a.stage === 'strike' && !a.done && a.t >= STRIKE + GRACE) { a.done = true; this.resolve(a); }
+    else if (a.stage === 'strike' && a.t >= 0.55) this.endAttack();
+  }
+
+  resolve(a) {
+    const m = MOVES[a.move], recent = (k, w) => this.time - this.seen[k] <= w;
+    if (m.dodge.some(d => recent(d, 0.3))) {
+      this.stats.dodged++; if (m.heavy) a.ped.dazed = this.time + 2;
+      this.emit('dodged', { heavy: m.heavy, side: a.side });
+    } else if (recent('guard', 0.22) && !m.heavy) { this.stats.blocked++; this.emit('blocked', { side: a.side }); }
+    else {
+      const lost = recent('guard', 0.22) ? 2 : 4;
+      this.clock = Math.max(0.01, this.clock - lost); this.chain = 0;
+      this.emit('hurt', { move: a.move, side: a.side, dmg: 0, lost });
+    }
+  }
+}

@@ -137,6 +137,14 @@ test('蹲下、小碎步都不是踢腿', () => {
   assert.deepEqual(w.kicks(), []);
 });
 
+test('原地踏步：左右輪流才算步，出拳和蹲下不算', () => {
+  const step = { knee: [0.32, 2.5], ankle: [0.35, 3.6] }, count = p => p.events.filter(e => e.kind === 'step').length;
+  const w = new Player().ready();
+  for (let i = 0; i < 4; i++) w.to({ ...GUARD, legL: step }, 150).to(GUARD, 150).to({ ...GUARD, legR: step }, 150).to(GUARD, 150);
+  assert.equal(count(w), 8);
+  assert.equal(count(new Player().ready().to(arm('L', STRAIGHT), 120).to(GUARD, 150).to({ ...GUARD, y: 0.7 }, 200).to(GUARD, 200)), 0);
+});
+
 test('腿一直抬著只算一次，放下再踢才算下一次', () => {
   const p = new Player().ready().to({ ...GUARD, legL: FRONT }, 150).hold(1500);
   assert.equal(p.kicks().length, 1);

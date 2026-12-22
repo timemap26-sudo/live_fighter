@@ -2,6 +2,7 @@ import { Tracker } from './tracker.js';
 import { PoseInterpreter } from './gestures.js';
 import { Fight, OPPONENTS, REST_TIME, isKick } from './fight.js';
 import { Drill } from './drill.js';
+import { StreetGame, START_TIME } from './street.js';
 import { Arena } from './scene.js';
 import { Sound } from './audio.js';
 
@@ -54,7 +55,8 @@ function toMenu() {
   game = null; paused = false; countdown = null;
   tracker.closeCamera();
   releaseWake();
-  body.classList.remove('camera', 'live', 'seen', 'touch', 'drill');
+  body.classList.remove('camera', 'live', 'seen', 'touch', 'drill', 'street-mode');
+  arena.leaveStreet();
   arena.setOpponent(OPPONENTS[picked]);
   arena.playerDown = false;
   arena.input = { lean: 0, duck: 0, guard: false, hands: null };
@@ -95,7 +97,7 @@ function cameraProblem(e) {
     Insecure: ['需要安全連線', '瀏覽器只允許 https 網址使用鏡頭。請改用 https 開啟這個頁面。'],
     NotSupported: ['瀏覽器不支援', '請用 Safari 開啟，並把 iPadOS 更新到最新版。'],
   }[e.name] || ['動作辨識載入失敗', '請確認網路連線後再試一次。第一次開啟需要下載約 20 MB。'];
-  panel({ title: t, text: m, main: ['再試一次', () => begin(want, 'camera')], alt: ['用觸控玩', () => { tracker.closeCamera(); body.classList.remove('camera'); begin(want, 'touch'); }] });
+  panel({ title: t, text: m, main: ['再試一次', () => begin(want, 'camera')], alt: ['用觸控玩', () => { control = 'touch'; drawControl(); tracker.closeCamera(); body.classList.remove('camera'); begin(want, 'touch'); }] });
 }
 
 function setupGuide(o) {
@@ -108,14 +110,18 @@ function setupGuide(o) {
 }
 
 function launch() {
-  const drill = want === 'drill';
+  const drill = want === 'drill', street = want === 'street';
   body.classList.toggle('drill', drill);
-  game = drill ? new Drill() : new Fight(OPPONENTS[picked]);
+  body.classList.toggle('street-mode', street);
+  game = drill ? new Drill() : street ? new StreetGame() : new Fight(OPPONENTS[picked]);
+  if (street) arena.enterStreet(game); else arena.leaveStreet();
   arena.setOpponent(OPPONENTS[drill ? 0 : picked]);
   arena.playerDown = false;
   $('lesson').hidden = !drill;
   $('pads').hidden = source !== 'touch';
-  $('foe-name').textContent = OPPONENTS[picked].name;
+  $('me-name').textContent = street ? '分數' : '你';
+  $('foe-name').textContent = street ? '打飛' : OPPONENTS[picked].name;
+  if (street) $('round').textContent = '剩餘秒數';
   $('cue').hidden = true; $('combo').classList.remove('on');
   paused = false; lostFor = 0;
   if (drill) drawLesson();
@@ -143,7 +149,18 @@ function pause() {
 }
 function resume() { paused = false; lostFor = 0; show('hud'); startCount(); }
 
+function streetResults() {
+  const s = game.stats, best = store.get('street', 0), top = game.score > best;
+  if (top) store.set('street', game.score);
+  panel({
+    title: top ? '新紀錄' : '時間到', text: `${game.score.toLocaleString()} 分。${top ? '' : `最高紀錄 ${best.toLocaleString()} 分。`}被打飛的路人都平安落地了。`,
+    stats: [['打飛', s.ko + ' 人'], ['最長連飛', s.bestChain], ['飛最遠', s.far + ' 公尺'], ['走了', Math.round(game.walked) + ' 公尺'], ['出拳', s.thrown - s.kicks], ['踢腿', s.kicks]],
+    main: ['再走一次', launch], alt: ['回選單', toMenu], raise: true,
+  });
+}
+
 function results(e) {
+  if (game instanceof StreetGame) return streetResults();
   const s = game.stats, win = e.result === 'win', opp = game.opp;
   if (win) { wins = { ...wins, [opp.id]: (wins[opp.id] || 0) + 1 }; store.set('wins', wins); }
   const next = win && picked < OPPONENTS.length - 1;
@@ -181,20 +198,27 @@ function onEvent(e) {
     case 'throw': sound.whoosh(); arena.throwPunch(e.side, e.type); if (e.tired) note('體力不足，先防守'); break;
     case 'air': arena.throwPunch(e.side, e.type); break;
     case 'hit':
+      if (game instanceof StreetGame) { if (isKick(e.type)) sound.kick(); else sound.hit(e.ko || e.type === 'upper'); arena.onStreetHit(e); break; }
       if (isKick(e.type)) sound.kick(); else sound.hit(e.stun || e.counter || e.type === 'upper'); arena.onHit(e);
       if (e.combo > 1) { $('combo').firstElementChild.textContent = e.combo; $('combo').classList.add('on'); }
       if (e.counter) note('迎擊', 0.6);
       break;
     case 'stopped': note('打斷他的攻擊', 0.9); break;
+    case 'streetStart': sound.bell(1); shout('出發', 0.9); note(source === 'touch' ? '左閃、右閃用來轉彎' : '身體傾斜轉彎，原地踏步走更快', 4); break;
+    case 'ko': {
+      sound.fly(); note(`${e.ped.type.name}飛了 ${e.far} 公尺`, 1.3);
+      $('combo').firstElementChild.textContent = '×' + Math.min(5, e.chain); $('combo').classList.toggle('on', e.chain > 1);
+      break;
+    }
     case 'oppBlock': sound.block(); arena.onOppBlock(e); if (e.type === 'straight') note('被防住了，用勾拳或出腿', 0.8); break;
     case 'windup': {
       const [t, path] = CUES[e.answer], c = $('cue');
       c.hidden = false; c.className = e.answer; $('cue-text').textContent = t; $('cue-path').setAttribute('d', path);
       sound.warn(e.answer !== 'guard'); break;
     }
-    case 'dodged': sound.dodge(); note(e.heavy ? '破綻！快反擊' : '閃過', 1.1); arena.cheer(0.6); break;
+    case 'dodged': sound.dodge(); arena.cheer(0.6); note(e.heavy ? '破綻！快反擊' : '閃過', 1.1); break;
     case 'blocked': sound.block(); arena.onHurt(e, true); note(e.heavy ? '重拳防不住，要閃' : '防住了', 0.7); break;
-    case 'hurt': sound.hurt(); arena.onHurt(e, false); if (game instanceof Drill && game.misses > 1) note({ guard: '拳頭再靠近臉一點', side: '頭再往旁邊倒多一點', duck: '再蹲低一點' }[game.step?.id] || ''); break;
+    case 'hurt': sound.hurt(); arena.onHurt(e, false); if (e.lost) note(`被打到，少 ${e.lost} 秒`, 1.1); if (game instanceof Drill && game.misses > 1) note({ guard: '拳頭再靠近臉一點', side: '頭再往旁邊倒多一點', duck: '再蹲低一點' }[game.step?.id] || ''); break;
     case 'oppDown': sound.bell(1); shout(e.final ? '擊倒' : '倒地', 1.3); arena.cheer(1.4); break;
     case 'oppUp': note('他站起來了', 1.2); break;
     case 'playerDown': arena.playerDown = true; sound.hurt(); shout('倒地', 1); break;
@@ -232,6 +256,13 @@ function drawHud() {
     if ($('downs').childElementCount !== f.downs) $('downs').innerHTML = '<i></i>'.repeat(f.downs);
     if (!game.combo) $('combo').classList.remove('on');
   }
+  if (game instanceof StreetGame) {
+    const c = String(Math.ceil(game.clock)), s = game.score.toLocaleString(), f = String(game.stats.ko);
+    if ($('clock').textContent !== c) { $('clock').textContent = c; if (+c <= 5 && +c > 0 && +c < START_TIME) sound.tick(); }
+    if ($('score').textContent !== s) $('score').textContent = s;
+    if ($('flown').textContent !== f) $('flown').textContent = f;
+    if (!game.chain) $('combo').classList.remove('on');
+  }
   const a = game.act;
   if (!a || a.stage !== 'windup') { if (!a || a.done) $('cue').hidden = true; } 
   if (a) $('fuse').style.transform = `scaleX(${a.stage === 'windup' ? Math.max(0, 1 - a.t / a.windup) : 0})`;
@@ -249,7 +280,7 @@ function readCamera(now) {
   body.style.setProperty('--ar', tracker.aspect.toFixed(3));
   drawSkeleton(tracker.landmarks, o);
   if (screen === 'setup' && body.classList.contains('live')) return setupGuide(o);
-  if (screen === 'hud' && !paused && !countdown) for (const e of o.events) if (e.kind === 'punch' || e.kind === 'kick') game.punch(e);
+  if (screen === 'hud' && !paused && !countdown) for (const e of o.events) if (e.kind === 'punch' || e.kind === 'kick') game.punch(e); else if (e.kind === 'step') game.step?.();
   if (screen === 'hud' && countdown) for (const e of o.events) if (e.kind === 'punch' || e.kind === 'kick') arena.throwPunch(e.side, e.type);
 }
 
@@ -321,7 +352,7 @@ function frame(now) {
     countdown.t -= dt;
     if (countdown.t <= 0) {
       if (--countdown.n > 0) { countdown.t = 0.8; shout(countdown.n, 0.75); sound.tick(); }
-      else { countdown = null; if (game instanceof Fight && game.phase === 'idle') game.start(); else sound.tick(true); }
+      else { countdown = null; if (game.phase === 'idle') game.start(); else sound.tick(true); }
     }
   } else if (game && !paused && screen !== 'menu') {
     const was = game.phase;
@@ -362,9 +393,13 @@ document.addEventListener('visibilitychange', async () => {
 });
 
 // ---------- 綁定 ----------
-$('btn-fight').onclick = () => begin('fight', 'camera');
-$('btn-drill').onclick = () => begin('drill', 'camera');
-$('btn-touch').onclick = () => begin('fight', 'touch');
+let control = store.get('control', 'camera');
+const drawControl = () => { $('btn-touch').textContent = '操控：' + (control === 'touch' ? '觸控' : '鏡頭'); $('btn-touch').setAttribute('aria-pressed', control === 'touch'); };
+$('btn-touch').onclick = () => { control = control === 'touch' ? 'camera' : 'touch'; store.set('control', control); drawControl(); };
+drawControl();
+$('btn-fight').onclick = () => begin('fight', control);
+$('btn-street').onclick = () => begin('street', control);
+$('btn-drill').onclick = () => begin('drill', control);
 $('btn-pause').onclick = pause;
 $('btn-skip').onclick = () => game?.skip?.();
 document.querySelector('[data-back]').onclick = toMenu;
