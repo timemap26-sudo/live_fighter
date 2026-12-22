@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three/three.module.js';
 import { toon, ink, damp, starShape } from './boxer.js';
 import { Merger, Batch } from './lowpoly.js';
+import { LOOKS, buildAnimal } from './animal-look.js';
 import { BLOCK, ROAD, GRID as N, PLAZAS } from './street.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -34,7 +35,7 @@ const WOUND_GEO = {
 const WOUND = {
   eyeL: { geo: 'eye', at: [-0.06, 0.15, 0.142], rot: [0, -0.3, 0.15] }, eyeR: { geo: 'eye', at: [0.06, 0.15, 0.142], rot: [0, 0.3, -0.15] },
   cheekL: { geo: 'cheek', at: [-0.112, 0.055, 0.092] }, cheekR: { geo: 'cheek', at: [0.112, 0.055, 0.092] },
-  nose: { geo: 'nose', at: [0, 0.1, 0.178] }, tooth: { geo: 'tooth', at: [0, 0.028, 0.148] },
+  nose: { geo: 'nose', at: [0, 0.1, 0.178], snout: true }, tooth: { geo: 'tooth', at: [0, 0.028, 0.148], snout: true },
   bump: { geo: 'bump', at: [-0.055, 0.285, 0.03], rot: [0.1, 0, 0.3], hat: true }, bump2: { geo: 'bump', at: [0.08, 0.265, 0.02], rot: [0.1, 0, -0.5], hat: true },
   patchL: { geo: 'patch', at: [-0.085, 0.235, 0.135], rot: [-0.45, -0.5, 0] }, patchR: { geo: 'patch', at: [0.085, 0.235, 0.135], rot: [-0.45, 0.5, 0] },
   wrap: { geo: 'wrap', at: [0, 0.2, 0], rot: [-0.1, 0, 0.14] },
@@ -223,6 +224,7 @@ export class Street {
   shape(id, lod = 0) {
     const key = id + lod;
     if (this.shapes[key]) return this.shapes[key];
+    if (LOOKS[id]) return (this.shapes[key] = buildAnimal(id, lod));
     const L = {
       office: { skin: 0xf0c298, top: 0xfffaf0, legs: 0x2c3550, shoe: INK, sleeve: 0xfffaf0 },
       tourist: { skin: 0xf3b48a, top: 0x3fa7a0, legs: 0xc9a36a, shoe: 0xffffff, shorts: true },
@@ -327,6 +329,7 @@ export class Street {
     const s = this.shape(id), root = new THREE.Group(), tilt = new THREE.Group(), mk = () => new THREE.Object3D();
     const p = { root, tilt, body: mk(s.body), head: mk(s.head), ouch: mk(s.ouch), arms: {}, legs: {}, id, wob: 0 };
     p.head.position.y = p.ouch.position.y = 1.52; p.ouch.visible = false;
+    p.head.scale.setScalar(s.hs || 1); p.ouch.scale.copy(p.head.scale);
     tilt.add(p.body, p.head, p.ouch);
     for (const k of [-1, 1]) {
       p.arms[k] = mk(s.arm); p.arms[k].position.set(k * 0.25 * s.w, 1.36, 0);
@@ -344,7 +347,7 @@ export class Street {
     // 血條：打過才出現
     const bar = (w, h, c, z) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: c, fog: false })); m.position.z = z; return m; };
     p.bar = new THREE.Group(); p.fill = bar(0.38, 0.035, GOLD, 0.01); p.fill.geometry.translate(0.19, 0, 0); p.fill.position.x = -0.19;
-    p.bar.add(bar(0.41, 0.065, INK, 0), p.fill); p.bar.position.y = 1.95; root.add(p.bar);
+    p.bar.add(bar(0.41, 0.065, INK, 0), p.fill); p.bar.position.y = 1.95 + (s.top || 0); root.add(p.bar);
     return p;
   }
 
@@ -406,7 +409,7 @@ export class Street {
       if (d < 26) for (const w of p.wounds || []) {
         const W = WOUND[w], o = W.on === 'body' ? m.body : m.head;
         // 傷勢貼在頭或身體上；胖的人肚子比較前面，戴帽子的腫包要高一點
-        m4.compose(tmp.set((W.at[0]) * (W.on === 'body' ? s.w : 1), W.at[1] + (W.hat && HATS.has(m.id) ? 0.09 : 0), W.at[2] * (W.on === 'body' ? s.w : 1)), q.setFromEuler(eu.set(...(W.rot || [0, 0, 0]))), ONE);
+        m4.compose(tmp.set((W.at[0]) * (W.on === 'body' ? s.w : 1), W.at[1] + (W.hat && HATS.has(m.id) ? 0.09 : 0), W.at[2] * (W.on === 'body' ? s.w : 1) + (W.on === 'body' ? s.belly || 0 : W.snout ? s.snout || 0 : 0)), q.setFromEuler(eu.set(...(W.rot || [0, 0, 0]))), ONE);
         this.batch('wound' + W.geo, () => WOUND_GEO[W.geo](), 80, false).push(m4.premultiply(o.matrixWorld));
       }
     }
@@ -417,7 +420,7 @@ export class Street {
     const a = g.act?.ped === p ? g.act : null, ko = p.state === 'fly', dazed = p.dazed > g.time;
     m.head.visible = !ko && p.state !== 'hurt' && !dazed && (p.state === 'angry' || p.hp > p.type.hp * 0.35); m.ouch.visible = !m.head.visible;
     m.stars.visible = dazed || (!ko && p.hp < p.type.hp * 0.3); m.stars.rotation.y = t * 4;
-    m.mark.visible = p.state === 'angry' && !dazed && Math.hypot(p.x - g.x, p.z - g.z) > 3.2; m.mark.position.y = 2.12 + Math.sin(t * 9) * 0.04; m.mark.rotation.y = -p.face + g.yaw;
+    m.mark.visible = p.state === 'angry' && !dazed && Math.hypot(p.x - g.x, p.z - g.z) > 3.2; m.mark.position.y = 2.12 + (this.shape(m.id).top || 0) + Math.sin(t * 9) * 0.04; m.mark.rotation.y = -p.face + g.yaw;
     const hp = Math.max(0, p.hp / p.type.hp);
     m.bar.visible = !ko && hp < 1 && Math.hypot(p.x - g.x, p.z - g.z) < 12; m.bar.rotation.y = g.yaw - p.face; m.fill.scale.x = damp(m.fill.scale.x, Math.max(0.001, hp), 14, dt); m.fill.material.color.setHex(hp < 0.35 ? RED : GOLD);
     if (ko) {
@@ -450,8 +453,12 @@ export class Street {
     m.tilt.position.y = 0.95 + Math.abs(Math.sin(w)) * 0.045 * stride + (cheer ? Math.abs(Math.sin(t * 7 + p.phase)) * 0.07 : 0);
     m.tilt.rotation.x = damp(m.tilt.rotation.x, -up * 0.62 - back * 0.42 + bend * 0.85 - (h ? 0 : hurt * 0.6) + (run ? 0.18 : weak > 0.5 && !a ? 0.2 : a?.stage === 'strike' ? (kick ? -0.35 : 0.22) : kick ? -0.2 : 0), 18, dt);
     m.tilt.rotation.z = damp(m.tilt.rotation.z, dazed && !up ? Math.sin(t * 5) * 0.2 : -side * 0.42 + reel + weak * 0.16 * Math.sin(w), 14, dt);
+    // 兔子和袋鼠用跳的，企鵝和鵝走路左右搖
+    const gait = this.shape(m.id).gait, hop = gait === 'hop' ? stride : 0;
+    if (hop) m.root.position.y += Math.abs(Math.sin(w * 0.6)) * 0.3 * hop;
+    if (gait === 'waddle') m.root.rotation.z = Math.sin(w) * 0.16 * stride;
     for (const k of [-1, 1]) {
-      let lx = Math.sin(w) * k * stride + air * (k > 0 ? -0.75 : -0.35), ly = 1;
+      let lx = (hop ? -Math.abs(Math.sin(w * 0.6)) * 0.8 : Math.sin(w) * k) * stride + air * (k > 0 ? -0.75 : -0.35), ly = 1;
       if (kick && k === -a.side) {       // 先抬腳，再往鏡頭踹
         const q = Math.min(1, a.t / (a.stage === 'windup' ? 0.35 : 0.12));
         if (a.stage === 'windup') lx = -1.2 * q; else { const out = a.t < 0.3 ? q : Math.max(0, 1 - (a.t - 0.3) * 5); lx = -2.15 * out; ly = 1 + 0.35 * out; }

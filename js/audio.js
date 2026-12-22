@@ -43,6 +43,8 @@ export class Sound {
     this.noise(0.07, strong ? 0.3 : 0.2, 750, 0.7, 'lowpass', 250);
   }
   kick() { this.tone(120, 34, 0.34, 1); this.noise(0.1, 0.3, 600, 0.6, 'lowpass', 200); }
+  // 動物叫聲
+  cry(notes = []) { for (const [f0, f1, dur, vol, wave, at] of notes) this.tone(f0, f1, dur, vol, wave, at); }
   fly() { this.tone(300, 1500, 0.55, 0.16, 'triangle', 0.05); this.tone(1800, 2400, 0.25, 0.09, 'sine', 1.7); }
   block() { this.tone(135, 70, 0.1, 0.45, 'triangle'); this.noise(0.05, 0.12, 600, 0.7, 'lowpass', 250); }
   hurt() { this.tone(105, 36, 0.32, 1); this.noise(0.12, 0.25, 600, 0.6, 'lowpass', 180); }

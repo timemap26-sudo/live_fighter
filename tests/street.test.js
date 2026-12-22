@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { StreetGame, PEDS, START_TIME, TURN, rivals } from '../js/street.js';
+import { ANIMALS } from '../js/animals.js';
+import { MOVES } from '../js/fight.js';
 
 const type = id => PEDS.find(p => p.id === id);
 // 空街道，正前方放一個人
@@ -139,4 +141,18 @@ test('上勾拳：記下拳種給畫面用，打光時飛得比直拳高', () =>
   const fly = t => { const [g, p] = scene('office'); p.hp = 1; g.punch({ side: 'R', type: t }); run(g, 0.4); assert.equal(p.state, 'fly'); return p.fly; };
   assert.ok(fly('upper').vy > fly('straight').vy + 2);
   const [g, p] = scene('big'); g.punch({ side: 'R', type: 'upper' }); run(g, 0.3); assert.equal(p.hit.type, 'upper'); assert.equal(p.state, 'hurt');
+});
+
+test('動物大亂鬥：只有動物上場，每種都會出現，開場先來好對付的', () => {
+  const g = new StreetGame({ cast: ANIMALS }); g.start(); const seen = new Set();
+  assert.ok(g.gang.length === 4 && g.gang.every(p => !p.type.tough && !p.type.max));
+  for (let i = 0; i < 2500; i++) { g.peds = []; seen.add(g.spawn(20).type); }
+  assert.equal(seen.size, ANIMALS.length); assert.ok([...seen].every(t => ANIMALS.includes(t)));
+  assert.ok(ANIMALS.every(a => a.moves.every(m => MOVES[m]) && a.cry.length && !PEDS.some(p => p.id === a.id)));
+});
+
+test('動物大亂鬥：打得飛、會還手，走到面前會叫', () => {
+  const g = new StreetGame({ cast: ANIMALS }); g.start(); g.clock = 1e9;
+  const ev = run(g, 60, g => { if (!g.queue.length && Math.floor(g.time * 2) !== Math.floor((g.time - 1 / 60) * 2)) g.punch({ side: 'L', type: 'hook' }); });
+  for (const k of ['meet', 'ko', 'windup']) assert.ok(ev.some(e => e.kind === k && (!e.ped || ANIMALS.includes(e.ped.type))), k);
 });
