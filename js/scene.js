@@ -255,7 +255,7 @@ export class Arena {
     const toMe = V(this.cam.position.x - p.x, 0, this.cam.position.z - p.z).normalize();
     p.addScaledVector(toMe, 0.3).addScaledVector(right, (e.side === 'L' ? -1 : 1) * (kick ? 0.3 : 0.2)); p.y += 0.1;
     const big = e.ko || kick;
-    this.burst(kick ? '踢' : e.ko || e.type === 'upper' ? '轟' : e.type === 'hook' ? '碰' : '咚', p, big ? 0.55 : 0.36, big ? '#ffc21a' : '#e5341d');
+    this.burst(kick ? '踢' : e.ko || e.type === 'upper' ? '轟' : e.type === 'hook' ? '碰' : '咚', p, big ? 0.34 : 0.22, big ? '#ffc21a' : '#e5341d');
     this.spray(p, { x: -toMe.x, y: 0.6, z: -toMe.z }, big ? 14 : 6);
     this.shake = Math.max(this.shake, big ? 0.55 : 0.25); this.freeze = big ? 0.07 : 0.035;
   }

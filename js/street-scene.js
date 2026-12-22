@@ -157,7 +157,7 @@ export class Street {
     return g;
   }
 
-  // 可以走進去的廣場：夜市、廟埕、公園。擋路的東西要和 street.js 的 PLAZAS 對得上
+  // 沿路的廣場：夜市、廟埕、公園
   plaza({ kind, solids }, m, ink, H, r) {
     const pick = a => a[Math.floor(r() * a.length)], corners = solids.slice(1);
     const tree = (x, z, h, s) => {
@@ -378,11 +378,11 @@ export class Street {
     }
     m.root.visible = true; m.root.scale.setScalar(this.shape(m.id).tall);
     m.root.position.set(p.x, 0.02, p.z); m.root.rotation.y = p.face;
-    const run = p.state === 'flee', w = t * (run ? 15 : 5.2 + p.pace * 2) + p.phase, stride = Math.min(1, p.speed / 0.8) * (run ? 0.95 : 0.55);
+    const run = p.speed > 2.7, cheer = p.state === 'cheer', w = t * (run ? 13 : 5.2 + p.pace * 2) + p.phase, stride = Math.min(1, p.speed / 0.8) * (run ? 0.95 : 0.55);
     const weak = 1 - Math.max(0, p.hp) / p.type.hp;      // 傷越重越站不直，走路一跛一跛
     const hurt = p.state === 'hurt' ? Math.max(0, 1 - p.t / 0.45) : 0, reel = p.state === 'hurt' ? Math.sin(p.t * 7) * 0.13 : 0, kick = a?.move === 'kick';
-    m.tilt.position.y = 0.95 + Math.abs(Math.sin(w)) * 0.045 * stride - (p.state === 'tired' ? 0.05 : 0);
-    m.tilt.rotation.x = damp(m.tilt.rotation.x, -hurt * 0.6 + (run ? 0.18 : p.state === 'tired' ? 0.45 : weak > 0.5 && !a ? 0.2 : a?.stage === 'strike' ? (kick ? -0.35 : 0.22) : kick ? -0.2 : 0), 18, dt);
+    m.tilt.position.y = 0.95 + Math.abs(Math.sin(w)) * 0.045 * stride + (cheer ? Math.abs(Math.sin(t * 7 + p.phase)) * 0.07 : 0);
+    m.tilt.rotation.x = damp(m.tilt.rotation.x, -hurt * 0.6 + (run ? 0.18 : weak > 0.5 && !a ? 0.2 : a?.stage === 'strike' ? (kick ? -0.35 : 0.22) : kick ? -0.2 : 0), 18, dt);
     m.tilt.rotation.z = damp(m.tilt.rotation.z, dazed ? Math.sin(t * 5) * 0.2 : hurt * 0.3 + reel + weak * 0.16 * Math.sin(w), 14, dt);
     for (const k of [-1, 1]) {
       let lx = Math.sin(w) * k * stride, ly = 1;
@@ -392,8 +392,7 @@ export class Street {
       }
       const leg = m.legs[k]; leg.rotation.x = kick ? damp(leg.rotation.x, lx, 26, dt) : lx; leg.scale.y = damp(leg.scale.y, ly, 30, dt);
       let rx = -Math.sin(w) * k * stride, rz = k * 0.13, sy = 1;
-      if (run) { rx = -2.8 + Math.sin(t * 22 + k) * 0.3; rz = k * 0.35; }
-      else if (p.state === 'tired') rx = -0.5;
+      if (cheer) { rx = -2.8 + Math.sin(t * 22 + k) * 0.3; rz = k * 0.35; }
       else if (dazed) rz = k * 0.5;
       else if (p.state === 'angry') { rx = -1.9; rz = -k * 0.25; }
       if (a && !kick && k === a.side * -1) {      // 路人面向玩家，左右相反
