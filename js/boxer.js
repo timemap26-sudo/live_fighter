@@ -246,7 +246,7 @@ export class Boxer {
     if (type === 'front') { this.pushV.z -= 4.2 * k; this.fold = 1; this.headRotV.x += 9 * k; }
     else if (type === 'round') { this.pushV.x += s * 3.4 * k; this.pushV.z -= 1.2 * k; this.fold = 0.55; this.headRotV.z += s * 9 * k; }
     else if (type === 'hook') { this.kickV.x += s * 3.4 * k; this.headRotV.z -= s * 13 * k; this.headRotV.y += s * 12 * k; }
-    else if (type === 'upper') { this.kickV.y += 2.4 * k; this.headRotV.x -= 17 * k; this.kickV.z -= 1.3 * k; }
+    else if (type === 'upper') { this.kickV.y += 2.4 * k; this.headRotV.x -= 19 * k; this.kickV.z -= 1.3 * k; this.launch = 1; this.launchK = Math.min(1.2, k); }
     else { this.kickV.z -= 3 * k; this.headRotV.x -= 9 * k; this.headRotV.y += s * 5 * k; }
     this.hurtT = 0.28; this.flash = 1;
   }
@@ -260,6 +260,7 @@ export class Boxer {
       v.addScaledVector(x, -k * dt).multiplyScalar(Math.exp(-c * dt)); x.addScaledVector(v, dt);
     }
     this.fold = Math.max(0, this.fold - dt * 2.6);
+    this.launch = Math.max(0, (this.launch || 0) - dt / 0.6);      // 吃到上勾拳：整個人離地、身體後仰、雙手甩開
     this.hurtT -= dt; this.flash = Math.max(0, this.flash - dt * 7);
     this.dizzy = damp(this.dizzy, p.stunned ? 1 : 0, 9, dt);
     this.fall = p.down ? Math.min(1, this.fall + dt * 1.9) : Math.max(0, this.fall - dt * 1.1);
@@ -276,7 +277,8 @@ export class Boxer {
     }
     if (this.face && !p.guard && !a) { goal[-1].y -= 0.1; goal[1].y -= 0.1; goal[-1].x -= 0.03; goal[1].x += 0.03; }     // 別擋住照片的臉
     if (p.show) { goal[-1].set(-0.3, 1.12, 0.3); goal[1].set(0.3, 1.1, 0.34); }
-    if (p.guard) { goal[-1].set(-0.095, 1.62, 0.33); goal[1].set(0.095, 1.6, 0.35); crouch = 0.05; }
+    if (this.launch > 0.35 && !a) { goal[-1].set(-0.55, 1.5, 0.12); goal[1].set(0.55, 1.45, 0.12); rate = 20; }
+    else if (p.guard) { goal[-1].set(-0.095, 1.62, 0.33); goal[1].set(0.095, 1.6, 0.35); crouch = 0.05; }
     if (p.stunned) { goal[-1].set(-0.34, 1.02, 0.16 + Math.sin(t * 7) * 0.05); goal[1].set(0.34, 1.0, 0.16 + Math.cos(t * 7) * 0.05); }
     if (p.cheer) { goal[-1].set(-0.3, 2.05 + bob * 2, 0.1); goal[1].set(0.3, 2.05 - bob * 2, 0.1); }
     if (a?.move === 'kick') { twist = a.side * 0.3; crouch = a.stage === 'windup' ? 0.04 : 0; }
@@ -364,9 +366,10 @@ export class Boxer {
 
     // 倒地
     const f = this.fall * this.fall * (3 - 2 * this.fall);
-    this.root.rotation.x = -f * 1.45;
+    const air = this.launch ? Math.sin(Math.min(1, (1 - this.launch) / 0.8) * Math.PI) * this.launchK * (1 - f) : 0;
+    this.root.rotation.x = -f * 1.45 - air * 0.2;
     this.root.position.x = this.push.x; this.root.position.z = this.push.z;
-    this.root.position.y = Math.sin(f * Math.PI) * 0.12 + f * 0.17;
+    this.root.position.y = Math.sin(f * Math.PI) * 0.12 + f * 0.17 + air * 0.24;
   }
 }
 

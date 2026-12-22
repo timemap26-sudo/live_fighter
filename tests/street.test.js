@@ -113,3 +113,30 @@ test('時間到就結束，街上一直有人', () => {
   const ev = run(g, START_TIME + 1, g => assert.ok(g.phase === 'over' || g.peds.length >= 60));
   assert.equal(g.phase, 'over'); assert.equal(ev.filter(e => e.kind === 'over').length, 1);
 });
+
+test('路上有警察、總統、市長、海軍上將、小販，每種都會出現', () => {
+  for (const name of ['警察', '總統', '市長', '海軍上將', '小販']) assert.ok(PEDS.some(p => p.name === name), name);
+  const g = new StreetGame(); g.start(); const seen = new Set();
+  for (let i = 0; i < 1500; i++) { g.peds = []; seen.add(g.spawn(20).type.id); }
+  assert.equal(seen.size, PEDS.length);
+});
+
+test('大人物同時最多一位，總統身邊有兩個保鑣', () => {
+  const g = new StreetGame(); g.start(); g.peds = [];
+  const boss = g.spawn(20, false, type('president')); assert.equal(g.peds.filter(p => p.type.id === 'bodyguard').length, 2);
+  for (let i = 0; i < 300; i++) g.spawn(20);
+  for (const id of ['president', 'mayor', 'admiral']) assert.ok(g.peds.filter(p => p.type.id === id).length <= 1, id);
+  assert.ok(g.peds.includes(boss));
+});
+
+test('很能打的人會擋：直拳只剩一點傷害，上勾拳和踢腿打得穿', () => {
+  const at = t => { const [g, p] = scene('police'); p.state = 'angry'; g.nextAttack = 1e9; p.guardAt = 1e9; p.guardUntil = 1e9; g.punch({ side: 'L', type: t }); return [p.type.hp, run(g, 0.4), p]; };
+  const [full, ev, p] = at('straight'); assert.ok(ev.some(e => e.kind === 'oppBlock')); assert.ok(full - p.hp < 2);
+  for (const t of ['upper', 'front']) { const [f, e, q] = at(t); assert.ok(e.some(x => x.kind === 'hit')); assert.ok(f - q.hp > 6, t); }
+});
+
+test('上勾拳：記下拳種給畫面用，打光時飛得比直拳高', () => {
+  const fly = t => { const [g, p] = scene('office'); p.hp = 1; g.punch({ side: 'R', type: t }); run(g, 0.4); assert.equal(p.state, 'fly'); return p.fly; };
+  assert.ok(fly('upper').vy > fly('straight').vy + 2);
+  const [g, p] = scene('big'); g.punch({ side: 'R', type: 'upper' }); run(g, 0.3); assert.equal(p.hit.type, 'upper'); assert.equal(p.state, 'hurt');
+});

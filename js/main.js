@@ -476,7 +476,7 @@ function onEvent(e) {
     case 'throw': sound.whoosh(); arena.throwPunch(e.side, e.type); if (e.tired) note('體力不足，先防守'); break;
     case 'air': arena.throwPunch(e.side, e.type); break;
     case 'hit':
-      if (game instanceof StreetGame) { if (isKick(e.type)) sound.kick(); else sound.hit(e.ko || e.type === 'upper'); arena.onStreetHit(e); break; }
+      if (game instanceof StreetGame) { if (isKick(e.type)) sound.kick(); else sound.hit(e.ko || e.type === 'upper'); arena.onStreetHit(e); if (e.broke) note('上勾拳破防！', 0.9); break; }
       if (isKick(e.type)) sound.kick(); else sound.hit(e.stun || e.counter || e.type === 'upper'); arena.onHit(e);
       if (e.combo > 1) { $('combo').firstElementChild.textContent = e.combo; $('combo').classList.add('on'); }
       if (e.counter) note('迎擊', 0.6);
@@ -488,7 +488,8 @@ function onEvent(e) {
       $('combo').firstElementChild.textContent = '×' + Math.min(5, e.chain); $('combo').classList.toggle('on', e.chain > 1);
       break;
     }
-    case 'oppBlock': sound.block(); arena.onOppBlock(e); if (e.type === 'straight') note('被防住了，用勾拳或出腿', 0.8); break;
+    case 'meet': note(e.ped.type.say, 1.6); if (e.ped.type.tough) sound.warn(true); break;
+    case 'oppBlock': sound.block(); arena.onOppBlock(e); if (game instanceof StreetGame) note('他擋住了，用上勾拳或踢腿', 0.8); else if (e.type === 'straight') note('被防住了，用勾拳或出腿', 0.8); break;
     case 'windup': {
       const [t, path] = CUES[e.answer], c = $('cue');
       c.hidden = false; c.className = e.answer; $('cue-text').textContent = t; $('cue-path').setAttribute('d', path);
