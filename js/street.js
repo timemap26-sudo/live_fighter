@@ -61,8 +61,9 @@ const WOUNDS = {
 };
 
 export class StreetGame {
-  constructor({ rng = Math.random, count = 60 } = {}) {
-    Object.assign(this, { rng, count });
+  // cast：上場的名單，預設是路人，動物大亂鬥會換成動物
+  constructor({ rng = Math.random, count = 60, cast = PEDS } = {}) {
+    Object.assign(this, { rng, count, cast });
     this.events = []; this.time = 0; this.clock = START_TIME; this.phase = 'idle';
     this.x = 0; this.z = 0; this.yaw = 0; this.speed = 0; this.turn = 0; this.lock = null; this.recruitAt = 0; this.runUntil = -9; this.walked = 0;
     this.input = { guard: false, dodge: '', lean: 0 };
@@ -84,7 +85,7 @@ export class StreetGame {
   // 在前方 ahead 公尺的路邊放一個人，多半迎面走來
   // easy：開場先來好對付的
   pick(easy) {
-    const bag = PEDS.filter(t => !(easy && (t.tough || t.max)) && !(t.max && this.peds.filter(p => p.type === t && p.state !== 'fly').length >= t.max));
+    const bag = this.cast.filter(t => !(easy && (t.tough || t.max)) && !(t.max && this.peds.filter(p => p.type === t && p.state !== 'fly').length >= t.max));
     let k = this.rng() * bag.reduce((a, t) => a + t.n, 0);
     return bag.find(t => (k -= t.n) < 0) || bag[0];
   }
@@ -94,7 +95,7 @@ export class StreetGame {
     const p = { id: ++this.ids, type, x: (r() < 0.5 ? -1 : 1) * (3.4 + r() * 2.4), z: this.z - ahead, dir, face: dir, state: 'walk', t: 0, pace: 0.6 + r() * 0.6, phase: r() * 6, speed: 0, nosy: r() < 0.6, wounds: [] };
     p.hp = p.type.hp; p.guardAt = 0; p.guardUntil = -9; this.peds.push(p);
     // 大人物有人護著走在兩旁
-    if (type.escort) for (const s of [-1, 1]) { const g = this.spawn(ahead + 1, false, PEDS.find(t => t.id === type.escort)); Object.assign(g, { x: Math.sign(p.x) * Math.max(3.4, Math.abs(p.x) + s), dir: p.dir, face: p.dir, pace: p.pace }); }
+    if (type.escort) for (const s of [-1, 1]) { const g = this.spawn(ahead + 1, false, this.cast.find(t => t.id === type.escort)); Object.assign(g, { x: Math.sign(p.x) * Math.max(3.4, Math.abs(p.x) + s), dir: p.dir, face: p.dir, pace: p.pace }); }
     return p;
   }
 
@@ -269,7 +270,7 @@ export class StreetGame {
 
   fight() {
     const now = this.time, a = this.act, f = this.front;
-    if (f && !f.met && this.rel(f).d < 4.5) { f.met = true; if (f.type.say) this.emit('meet', { ped: f }); }
+    if (f && !f.met && this.rel(f).d < 4.5) { f.met = true; if (f.type.say || f.type.cry) this.emit('meet', { ped: f }); }
     if (f?.type.tough && f !== a?.ped && now > f.guardAt && this.rel(f).d < STOP + 0.6) { f.guardUntil = now + 0.9; f.guardAt = now + 2.2 + this.rng() * 1.4; }
     if (!a) {
       if (now < this.nextAttack) return;

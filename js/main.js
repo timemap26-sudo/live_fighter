@@ -3,6 +3,7 @@ import { PoseInterpreter, TUNING } from './gestures.js';
 import { Fight, OPPONENTS, REST_TIME, isKick } from './fight.js';
 import { Drill } from './drill.js';
 import { StreetGame, START_TIME } from './street.js';
+import { ANIMALS } from './animals.js';
 import { Duel, DUEL_REST } from './duel.js';
 import { RemoteDuel, VERSION, snapshot, readInput, readPunch } from './online.js';
 import { Room, newCode, codeFrom, linkFor } from './net.js';
@@ -200,10 +201,10 @@ function duoGuide(os) {
 }
 
 function launch() {
-  const drill = want === 'drill', street = want === 'street', duo = want === 'duel', online = want === 'online';
+  const drill = want === 'drill', zoo = want === 'zoo', street = zoo || want === 'street', duo = want === 'duel', online = want === 'online';
   body.classList.toggle('drill', drill);
   body.classList.toggle('street-mode', street);
-  game = drill ? new Drill() : street ? new StreetGame() : duo ? new Duel() : online ? (net.host ? new Duel() : new RemoteDuel(net.say)) : new Fight(OPPONENTS[picked]);
+  game = drill ? new Drill() : street ? new StreetGame(zoo ? { cast: ANIMALS } : {}) : duo ? new Duel() : online ? (net.host ? new Duel() : new RemoteDuel(net.say)) : new Fight(OPPONENTS[picked]);
   if (street) arena.enterStreet(game); else arena.leaveStreet();
   arena.leaveDuel(); dress(drill ? 0 : online ? net.foe : picked); if (online) arena.setVenue(net.venue); if (duo) { arena.setVenue(duelVenue()); arena.enterDuel(game); }
   arena.playerDown = false;
@@ -251,11 +252,11 @@ function resume() {
 }
 
 function streetResults() {
-  const s = game.stats, best = store.get('street', 0), top = game.score > best;
-  if (top) store.set('street', game.score);
+  const zoo = want === 'zoo', key = zoo ? 'zoo' : 'street', s = game.stats, best = store.get(key, 0), top = game.score > best;
+  if (top) store.set(key, game.score);
   panel({
-    title: top ? '新紀錄' : '時間到', text: `${game.score.toLocaleString()} 分。${top ? '' : `最高紀錄 ${best.toLocaleString()} 分。`}被打飛的路人都平安落地了。`,
-    stats: [['打飛', s.ko + ' 人'], ['最長連飛', s.bestChain], ['飛最遠', s.far + ' 公尺'], ['走了', Math.round(game.walked) + ' 公尺'], ['出拳', s.thrown - s.kicks], ['踢腿', s.kicks]],
+    title: top ? '新紀錄' : '時間到', text: `${game.score.toLocaleString()} 分。${top ? '' : `最高紀錄 ${best.toLocaleString()} 分。`}被打飛的${zoo ? '動物' : '路人'}都平安落地了。`,
+    stats: [['打飛', s.ko + (zoo ? ' 隻' : ' 人')], ['最長連飛', s.bestChain], ['飛最遠', s.far + ' 公尺'], ['走了', Math.round(game.walked) + ' 公尺'], ['出拳', s.thrown - s.kicks], ['踢腿', s.kicks]],
     main: ['再走一次', launch], alt: ['回選單', toMenu], raise: true,
   });
 }
@@ -482,14 +483,14 @@ function onEvent(e) {
       if (e.counter) note('迎擊', 0.6);
       break;
     case 'stopped': note('打斷他的攻擊', 0.9); break;
-    case 'streetStart': sound.bell(1); shout('出發', 0.9); note('他們會一直過來，打就對了', 3); break;
+    case 'streetStart': sound.bell(1); shout('出發', 0.9); note(want === 'zoo' ? '動物都跑出來了，打就對了' : '他們會一直過來，打就對了', 3); break;
     case 'ko': {
-      sound.fly(); note(`${e.ped.type.name}飛了 ${e.far} 公尺`, 1.3);
+      sound.fly(); sound.cry(e.ped.type.cry); note(`${e.ped.type.name}飛了 ${e.far} 公尺`, 1.3);
       $('combo').firstElementChild.textContent = '×' + Math.min(5, e.chain); $('combo').classList.toggle('on', e.chain > 1);
       break;
     }
-    case 'meet': note(e.ped.type.say, 1.6); if (e.ped.type.tough) sound.warn(true); break;
-    case 'oppBlock': sound.block(); arena.onOppBlock(e); if (game instanceof StreetGame) note('他擋住了，用上勾拳或踢腿', 0.8); else if (e.type === 'straight') note('被防住了，用勾拳或出腿', 0.8); break;
+    case 'meet': if (e.ped.type.say) note(e.ped.type.say, 1.6); sound.cry(e.ped.type.cry); if (e.ped.type.tough) sound.warn(true); break;
+    case 'oppBlock': sound.block(); arena.onOppBlock(e); if (game instanceof StreetGame) note(want === 'zoo' ? '牠擋住了，用上勾拳或踢腿' : '他擋住了，用上勾拳或踢腿', 0.8); else if (e.type === 'straight') note('被防住了，用勾拳或出腿', 0.8); break;
     case 'windup': {
       const [t, path] = CUES[e.answer], c = $('cue');
       c.hidden = false; c.className = e.answer; $('cue-text').textContent = t; $('cue-path').setAttribute('d', path);
@@ -724,6 +725,7 @@ $('btn-touch').onclick = () => { control = control === 'touch' ? 'camera' : 'tou
 drawControl();
 $('btn-fight').onclick = () => begin('fight', control);
 $('btn-street').onclick = () => begin('street', control);
+$('btn-zoo').onclick = () => begin('zoo', control);
 $('btn-duel').onclick = () => begin('duel', control);
 $('btn-drill').onclick = () => begin('drill', control);
 $('btn-face').onclick = () => openFaces(true);
