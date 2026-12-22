@@ -7,6 +7,8 @@ import { Duel, DUEL_REST } from './duel.js';
 import { PlayerSlots } from './players.js';
 import { Arena } from './scene.js';
 import { VENUES } from './venues.js';
+import * as THREE from '../vendor/three/three.module.js';
+import { findFaces, faceCanvas, closeModel } from './face.js';
 import { Sound } from './audio.js';
 
 const $ = id => document.getElementById(id);
@@ -51,10 +53,66 @@ function drawPicker() {
     b.setAttribute('aria-checked', i === picked);
     const lv = [1, 2, 3, 4, 5].map(n => `<i class="${n <= o.level ? 'on' : ''}"></i>`).join('');
     b.innerHTML = `${o.name}<small>${wins[o.id] ? '已擊敗' : o.tag}</small><span class="lv" aria-label="難度 ${o.level}">${lv}</span>`;
-    b.onclick = () => { sound.unlock(); picked = i; store.set('foe', o.id); drawPicker(); arena.setOpponent(OPPONENTS[i]); };
+    b.onclick = () => { sound.unlock(); picked = i; store.set('foe', o.id); drawPicker(); dress(); if (body.classList.contains('face-edit')) drawFaces(); };
     return b;
   }));
   $('blurb').textContent = OPPONENTS[picked].blurb;
+}
+
+// ---------- 照片換臉 ----------
+let pics = store.get('pics', []), faceOf = store.get('faceOf', {});      // pics：裁好的臉；faceOf：哪位對手用哪張
+const faces = new Map();                                                 // 編號 → { canvas, texture, ratio, skin }
+const saveFaces = () => { store.set('pics', pics); store.set('faceOf', faceOf); };
+async function loadFace(p) {
+  const canvas = await faceCanvas(p), texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 4;
+  faces.set(p.id, { canvas, texture, ratio: p.ratio, skin: p.skin });
+}
+// 讓第 i 位對手上場，有貼照片就換上那張臉和膚色
+function dress(i = picked) {
+  const o = OPPONENTS[i], face = faces.get(faceOf[o.id]);
+  arena.setOpponent(face ? { ...o, look: { ...o.look, skin: face.skin, face } } : o);
+}
+const faceMsg = t => ($('face-msg').textContent = t);
+function drawFaces() {
+  const id = OPPONENTS[picked].id, now = faces.has(faceOf[id]) ? faceOf[id] : '';
+  const cell = (pid, inner, label) => {
+    const b = document.createElement('button'); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', pid === now); b.setAttribute('aria-label', label); b.append(inner);
+    b.onclick = () => { if (pid) faceOf[id] = pid; else delete faceOf[id]; saveFaces(); dress(); drawFaces(); faceMsg(pid ? `${OPPONENTS[picked].name}換上這張臉了` : '換回原本的臉'); };
+    return b;
+  };
+  $('face-list').replaceChildren(cell('', '原本', '原本的臉'), ...pics.filter(p => faces.has(p.id)).map((p, i) => {
+    const c = document.createElement('canvas'); c.width = 160; c.height = 200; c.getContext('2d').drawImage(faces.get(p.id).canvas, 0, 0, 160, 200);
+    return cell(p.id, c, `第 ${i + 1} 張臉`);
+  }));
+  $('face-all').hidden = $('face-del').hidden = !now;
+}
+function openFaces(on) {
+  body.classList.toggle('face-edit', on); arena.closeup = on;
+  if (on) { drawFaces(); faceMsg('選一張看得到正面的照片，會自動抓出臉。'); } else closeModel();
+}
+let faceBusy = false;
+async function addPhoto(blob) {
+  if (faceBusy) return;
+  faceBusy = true; body.classList.add('busy'); faceMsg('正在找臉');
+  try {
+    const found = await findFaces(blob);
+    if (!found.length) return faceMsg('這張找不到臉。換一張正面、亮一點、臉大一點的照片。');
+    for (const [i, f] of found.entries()) { f.id = Date.now().toString(36) + i; await loadFace(f); }
+    pics = [...found, ...pics];
+    for (const old of pics.splice(10)) dropFace(old.id);                 // 最多留十張，舊的先丟
+    faceOf[OPPONENTS[picked].id] = found[0].id;
+    saveFaces(); dress(); drawFaces();
+    const saved = store.get('pics', []).length === pics.length;
+    faceMsg(found.length > 1 ? `找到 ${found.length} 張臉，點選要用哪一張。` : found[0].side > 0.55 ? '貼好了。這張有點側面，正面的照片會更像。' : '貼好了，右邊就是成果。');
+    if (!saved) faceMsg('貼好了，但這台裝置存不下，關掉後要重新貼。');
+  } catch (e) {
+    console.warn(e); faceMsg('這張照片打不開，換一張試試。');
+  } finally { faceBusy = false; body.classList.remove('busy'); }
+}
+function dropFace(id) {
+  faces.get(id)?.texture.dispose(); faces.delete(id);
+  for (const k of Object.keys(faceOf)) if (faceOf[k] === id) delete faceOf[k];
 }
 
 function toMenu() {
@@ -63,7 +121,7 @@ function toMenu() {
   releaseWake();
   body.classList.remove('camera', 'live', 'seen', 'touch', 'drill', 'street-mode', 'duo-mode');
   arena.leaveStreet(); arena.leaveDuel();
-  arena.setOpponent(OPPONENTS[picked]);
+  dress();
   arena.playerDown = false;
   arena.input = { lean: 0, duck: 0, guard: false, hands: null };
   drawPicker();
@@ -142,7 +200,7 @@ function launch() {
   body.classList.toggle('street-mode', street);
   game = drill ? new Drill() : street ? new StreetGame() : duo ? new Duel() : new Fight(OPPONENTS[picked]);
   if (street) arena.enterStreet(game); else arena.leaveStreet();
-  arena.leaveDuel(); arena.setOpponent(OPPONENTS[drill ? 0 : picked]); if (duo) { arena.setVenue(duelVenue()); arena.enterDuel(game); }
+  arena.leaveDuel(); dress(drill ? 0 : picked); if (duo) { arena.setVenue(duelVenue()); arena.enterDuel(game); }
   arena.playerDown = false;
   $('lesson').hidden = !drill;
   $('pads').hidden = source !== 'touch' || duo; $('duo-pads').hidden = source !== 'touch' || !duo;
@@ -508,6 +566,29 @@ $('btn-fight').onclick = () => begin('fight', control);
 $('btn-street').onclick = () => begin('street', control);
 $('btn-duel').onclick = () => begin('duel', control);
 $('btn-drill').onclick = () => begin('drill', control);
+$('btn-face').onclick = () => openFaces(true);
+$('face-done').onclick = () => openFaces(false);
+$('face-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) addPhoto(f); };
+$('face-paste').onclick = async () => {
+  try {
+    for (const it of await navigator.clipboard.read()) { const t = it.types.find(t => t.startsWith('image/')); if (t) return addPhoto(await it.getType(t)); }
+    faceMsg('剪貼簿裡沒有照片。先在「照片」裡長按照片，選拷貝。');
+  } catch { faceMsg('沒辦法讀取剪貼簿。請允許貼上，或改用「選照片」。'); }
+};
+addEventListener('paste', e => {
+  const f = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith('image/'));
+  if (f && screen === 'menu') { e.preventDefault(); if (!body.classList.contains('face-edit')) openFaces(true); addPhoto(f); }
+});
+addEventListener('dragover', e => { if (screen === 'menu') e.preventDefault(); });
+addEventListener('drop', e => {
+  if (screen !== 'menu') return;
+  e.preventDefault();
+  const f = [...e.dataTransfer.files].find(f => f.type.startsWith('image/'));
+  if (f) { if (!body.classList.contains('face-edit')) openFaces(true); addPhoto(f); }
+});
+$('face-all').onclick = () => { const id = faceOf[OPPONENTS[picked].id]; for (const o of OPPONENTS) faceOf[o.id] = id; saveFaces(); faceMsg('八位對手都換上這張臉了。'); };
+$('face-del').onclick = () => { const id = faceOf[OPPONENTS[picked].id]; pics = pics.filter(p => p.id !== id); dropFace(id); saveFaces(); dress(); drawFaces(); faceMsg('照片刪掉了。'); };
+Promise.all(pics.map(p => loadFace(p).catch(() => {}))).then(() => { if (faces.size && screen === 'menu') dress(); });
 $('btn-pause').onclick = pause;
 $('btn-skip').onclick = () => game?.skip?.();
 document.querySelector('[data-back]').onclick = toMenu;
