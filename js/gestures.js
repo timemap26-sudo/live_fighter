@@ -26,6 +26,7 @@ export const TUNING = {
   dipSpeed: 14,          // 上勾拳：沉手比這還快就當成雜訊
   kickRise: 0.55,        // 膝蓋抬起比例（0 = 站立，1 = 與髖同高）達到多少算踢腿
   kickLead: 0.35,        // 要比另一腳多抬多少
+  stepRise: 0.13,        // 原地踏步：膝蓋抬到多高算一步（左右腳要輪流）
   kickWindow: 300,       // ms，抬腿必須在這段時間內完成
   kickRearm: 0.3,        // 腳放到多低才能再踢
   kickCooldown: 450,     // ms，同一隻腳的最短間隔
@@ -68,6 +69,7 @@ export class PoseInterpreter {
     this.arms = { L: new Arm(), R: new Arm() };
     this.legs = { L: new Leg(), R: new Leg() };
     this.lastKick = -1e9;
+    this.stepSide = '';
     this.prev = {};
     this.skips = {};
     this.lastSeen = -1e9;
@@ -142,6 +144,12 @@ export class PoseInterpreter {
     }
 
     for (const side of ['L', 'R']) this.detectKick(side, side === 'L' ? 'R' : 'L', legs[side], t, out.events);
+    for (const [s, o] of [['L', 'R'], ['R', 'L']]) {
+      if (legs[s] && legs[o] && this.stepSide !== s && legs[s].rise > this.k.stepRise && legs[s].rise - legs[o].rise > this.k.stepRise * 0.8) {
+        this.stepSide = s;
+        out.events.push({ kind: 'step', side: s, t });
+      }
+    }
     // 踢腿時手會跟著甩、身體會後仰，這段時間不判斷出拳和閃躲
     const kicking = t - this.lastKick < 380 || Math.abs(this.legs.L.rise - this.legs.R.rise) > this.k.kickLead;
     if (kicking) for (const s of 'LR') this.arms[s].pending = null;
