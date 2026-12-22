@@ -36,6 +36,7 @@
   <div class="row">
     <button id="btn-fight" class="big">開打</button>
     <button id="btn-street" class="big street">街頭亂鬥</button>
+    <button id="btn-duel" class="big duel">雙人對打</button>
     <button id="btn-drill" class="alt">暖身教學</button>
   </div>
   <div class="row small">
@@ -48,7 +49,7 @@
 <!-- 站位與校正 -->
 <section id="setup" class="screen">
   <button class="back" data-back>返回</button>
-  <div class="tips">
+  <div class="tips" id="tips-solo">
     <h2>站好位置</h2>
     <ol>
       <li>iPad 立在桌上，大約胸口高度</li>
@@ -58,6 +59,16 @@
     <p id="legs"></p>
     <p class="note">踢腿前確認踢不到 iPad 和桌子。如果畫面會自己追著你跑，請在控制中心關掉「人物居中」。</p>
   </div>
+  <div class="tips" id="tips-duo">
+    <h2>兩人站好</h2>
+    <ol>
+      <li>iPad 橫放立好，大約胸口高度</li>
+      <li>並肩後退約 2.5 公尺，中間隔一隻手臂以上</li>
+      <li>都面向 iPad，雙拳舉到下巴旁</li>
+    </ol>
+    <p class="note">拳腳都朝 iPad 的方向出，不要真的打到旁邊的人。</p>
+  </div>
+  <div id="ready"><p class="p1"><b>1P</b><span></span></p><p class="p2"><b>2P</b><span></span></p></div>
   <div class="status">
     <p id="setup-msg" role="status">正在打開鏡頭</p>
     <div class="bar"><i id="setup-bar"></i></div>
@@ -67,9 +78,9 @@
 <!-- 比賽資訊 -->
 <section id="hud" class="screen" aria-live="off">
   <div class="top">
-    <div class="side me"><b id="me-name">你</b><strong id="score">0</strong><div class="hp"><i id="hp-me"></i></div><div class="st"><i id="stamina"></i></div></div>
+    <div class="side me"><b id="me-name">你</b><strong id="score">0</strong><div class="hp"><i id="hp-me"></i></div><div class="st"><i id="stamina"></i></div><div class="downs" id="downs-me"></div></div>
     <div class="clock"><span id="round">第 1 回合</span><strong id="clock">60</strong></div>
-    <div class="side foe"><b id="foe-name"></b><strong id="flown">0</strong><div class="hp"><i id="hp-foe"></i></div><div class="downs" id="downs"></div></div>
+    <div class="side foe"><b id="foe-name"></b><strong id="flown">0</strong><div class="hp"><i id="hp-foe"></i></div><div class="st duo"><i id="stamina2"></i></div><div class="downs" id="downs"></div></div>
   </div>
   <div id="lesson" hidden>
     <div><h2 id="lesson-title"></h2><p id="lesson-text"></p></div>
@@ -79,8 +90,13 @@
   <div id="cue" hidden><svg viewBox="0 0 100 100" aria-hidden="true"><path id="cue-path"/></svg><b id="cue-text"></b><div class="fuse"><i id="fuse"></i></div></div>
   <div id="combo"><strong></strong><span>連擊</span></div>
   <div id="note"></div>
+  <div id="say1" class="say"></div><div id="say2" class="say"></div>
   <div id="shout"></div>
   <button id="btn-pause" aria-label="暫停"><svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
+  <div id="duo-pads" hidden>
+    <div class="pad left" data-who="0"><button data-duo="straight" class="hit">直拳</button><button data-duo="hook" class="hit">勾拳</button><button data-duo="front" class="kick">踢腿</button><button data-duo="guard">防守</button><button data-duo="left">側閃</button><button data-duo="down">蹲下</button></div>
+    <div class="pad right" data-who="1"><button data-duo="straight" class="hit">直拳</button><button data-duo="hook" class="hit">勾拳</button><button data-duo="front" class="kick">踢腿</button><button data-duo="guard">防守</button><button data-duo="left">側閃</button><button data-duo="down">蹲下</button></div>
+  </div>
   <div id="pads" hidden>
     <div class="pad left">
       <button data-hold="left">左閃</button><button data-hold="down">蹲下</button><button data-hold="right">右閃</button>

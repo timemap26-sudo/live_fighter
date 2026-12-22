@@ -1,8 +1,10 @@
 import { Tracker } from './tracker.js';
-import { PoseInterpreter } from './gestures.js';
+import { PoseInterpreter, TUNING } from './gestures.js';
 import { Fight, OPPONENTS, REST_TIME, isKick } from './fight.js';
 import { Drill } from './drill.js';
 import { StreetGame, START_TIME } from './street.js';
+import { Duel, DUEL_REST } from './duel.js';
+import { PlayerSlots } from './players.js';
 import { Arena } from './scene.js';
 import { Sound } from './audio.js';
 
@@ -21,15 +23,18 @@ await Promise.race([document.fonts.load('900 40px "LF Display"', '拳'), new Pro
 
 const sound = new Sound();
 const tracker = new Tracker($('video'));
-const pose = new PoseInterpreter();
+const pose = new PoseInterpreter(), pose2 = new PoseInterpreter(), slots = new PlayerSlots();
 const arena = new Arena($('gl'));
 
 let screen = 'menu', game = null, source = 'camera', want = 'fight';
 let picked = Math.min(store.get('picked', 0), OPPONENTS.length - 1);
 let wins = store.get('wins', {});
-let paused = false, countdown = null, lostFor = 0, seenFor = 0, dwell = 0, last = null, slow = 0;
+let paused = false, countdown = null, lostFor = 0, seenFor = 0, dwell = 0, last = null, last2 = null, slow = 0;
 let panelMain = null, panelAlt = null, panelRaise = false, handWasDown = false;
-const held = new Set();
+const held = new Set(), duoHeld = [new Set(), new Set()];
+// 目前鏡頭前應該要有的人
+const players = () => want === 'duel' ? [last, last2] : [last];
+const fresh = (o, ms) => o?.tracked && performance.now() - o.t < ms;
 
 function show(name) {
   screen = name;
@@ -55,8 +60,8 @@ function toMenu() {
   game = null; paused = false; countdown = null;
   tracker.closeCamera();
   releaseWake();
-  body.classList.remove('camera', 'live', 'seen', 'touch', 'drill', 'street-mode');
-  arena.leaveStreet();
+  body.classList.remove('camera', 'live', 'seen', 'touch', 'drill', 'street-mode', 'duo-mode');
+  arena.leaveStreet(); arena.leaveDuel();
   arena.setOpponent(OPPONENTS[picked]);
   arena.playerDown = false;
   arena.input = { lean: 0, duck: 0, guard: false, hands: null };
@@ -67,19 +72,24 @@ function toMenu() {
 // ---------- 開始流程 ----------
 async function begin(mode, src) {
   want = mode; source = src;
+  const duo = mode === 'duel';
+  body.classList.toggle('duo-mode', duo); body.classList.remove('seen');
   sound.unlock();
   if (src === 'touch') { body.classList.add('touch'); return launch(); }
   show('setup');
   setupMsg('正在打開鏡頭', 0);
   try {
-    await tracker.openCamera();
+    const camera = tracker.openCamera(duo);      // 要在點擊當下呼叫
+    await camera;
     if (screen !== 'setup') return tracker.closeCamera();
     body.classList.add('camera');
     setupMsg('正在載入動作辨識', 0);
     await tracker.loadModel(p => screen === 'setup' && setupMsg('正在載入動作辨識', p));
+    await tracker.setPoses(duo ? 2 : 1);
     if (screen !== 'setup') return;
     body.classList.add('live');
-    pose.reset();
+    pose.k.far = pose2.k.far = duo ? 0.05 : TUNING.far;      // 兩個人入鏡要站遠一點
+    pose.reset(); pose2.reset(); slots.reset(); last = last2 = null;
     keepAwake();
   } catch (e) {
     console.error(e);
@@ -109,18 +119,35 @@ function setupGuide(o) {
   setupMsg(msg || (o.calibration > 0 ? '很好，保持不動' : '雙拳舉到下巴旁邊'), o.calibration);
 }
 
+// 兩個人都就位才開始；先好的那位可以先等著
+function duoGuide(os) {
+  const done = [pose.calibrated, pose2.calibrated];
+  if (os.some(o => o.events.some(e => e.kind === 'calibrated'))) sound.good();
+  if (done[0] && done[1]) return launch();
+  body.classList.toggle('seen', os.every(o => o.tracked));
+  document.querySelectorAll('#ready p').forEach((p, i) => {
+    const o = os[i], msg = { none: '還沒看到人', far: '往前一步', near: '往後退', high: '頭出鏡了，後退' }[o.hint];
+    p.classList.toggle('ok', done[i]);
+    const text = done[i] ? '準備好了' : msg || (o.calibration > 0 ? '保持不動' : '雙拳舉到下巴旁');
+    if (p.lastElementChild.textContent !== text) p.lastElementChild.textContent = text;
+  });
+  const p = os.map((o, i) => done[i] ? 1 : o.calibration);
+  setupMsg(tracker.aspect < 1 ? '請把 iPad 橫放' : done[0] || done[1] ? '等另一位就位' : '兩個人都要入鏡', (p[0] + p[1]) / 2);
+}
+
 function launch() {
-  const drill = want === 'drill', street = want === 'street';
+  const drill = want === 'drill', street = want === 'street', duo = want === 'duel';
   body.classList.toggle('drill', drill);
   body.classList.toggle('street-mode', street);
-  game = drill ? new Drill() : street ? new StreetGame() : new Fight(OPPONENTS[picked]);
+  game = drill ? new Drill() : street ? new StreetGame() : duo ? new Duel() : new Fight(OPPONENTS[picked]);
   if (street) arena.enterStreet(game); else arena.leaveStreet();
-  arena.setOpponent(OPPONENTS[drill ? 0 : picked]);
+  arena.leaveDuel(); arena.setOpponent(OPPONENTS[drill ? 0 : picked]); if (duo) arena.enterDuel(game);
   arena.playerDown = false;
   $('lesson').hidden = !drill;
-  $('pads').hidden = source !== 'touch';
-  $('me-name').textContent = street ? '分數' : '你';
-  $('foe-name').textContent = street ? '打飛' : OPPONENTS[picked].name;
+  $('pads').hidden = source !== 'touch' || duo; $('duo-pads').hidden = source !== 'touch' || !duo;
+  $('downs-me').innerHTML = $('downs').innerHTML = '';
+  $('me-name').textContent = street ? '分數' : duo ? '1P' : '你';
+  $('foe-name').textContent = street ? '打飛' : duo ? '2P' : OPPONENTS[picked].name;
   if (street) $('round').textContent = '剩餘秒數';
   $('cue').hidden = true; $('combo').classList.remove('on');
   paused = false; lostFor = 0;
@@ -159,7 +186,19 @@ function streetResults() {
   });
 }
 
+function duelResults({ winner, by }) {
+  const [a, b] = game.fighters.map(f => f.stats);
+  const row = (k, f) => [k, `${f(a)}<small> 比 </small>${f(b)}`];
+  panel({
+    title: winner < 0 ? '平手' : `${winner + 1}P 獲勝`,
+    text: { ko: '擊倒獲勝，對手沒能在十秒內站起來。', tko: '擊倒對手三次，裁判終止比賽。', points: winner < 0 ? '打滿三回合，不分上下。' : '打滿三回合，判定獲勝。' }[by] + '下面左邊是 1P，右邊是 2P。',
+    stats: [row('出拳', s => s.thrown - s.kicks), row('踢腿', s => s.kicks), row('命中', s => s.landed), row('最長連擊', s => s.bestCombo), row('閃過', s => s.dodged), row('擋下', s => s.blocked)],
+    main: ['再打一場', launch], alt: ['回選單', toMenu], raise: true,
+  });
+}
+
 function results(e) {
+  if (game instanceof Duel) return duelResults(e);
   if (game instanceof StreetGame) return streetResults();
   const s = game.stats, win = e.result === 'win', opp = game.opp;
   if (win) { wins = { ...wins, [opp.id]: (wins[opp.id] || 0) + 1 }; store.set('wins', wins); }
@@ -192,7 +231,31 @@ function drawLesson() {
   $('pips').innerHTML = Array.from({ length: s.need }, (_, i) => `<i class="${i < game.done ? 'on' : ''}"></i>`).join('');
 }
 
+const say = (who, t, d = 0.8) => pop($('say' + (who + 1)), t, d);
+function onDuel(e) {
+  switch (e.kind) {
+    case 'bell': sound.bell(2); shout('開打', 0.9); arena.cheer(0.7); break;
+    case 'throw': sound.whoosh(); if (e.tired) say(e.who, '沒力了'); break;
+    case 'hit':
+      if (isKick(e.type)) sound.kick(); else sound.hit(e.counter || e.open || e.type === 'upper');
+      arena.onDuelHit(e, false); if (e.counter) say(e.who, '反擊'); else if (e.combo > 2) say(e.who, e.combo + ' 連擊'); break;
+    case 'guarded': sound.block(); arena.onDuelHit(e, true); break;
+    case 'dodged': sound.dodge(); say(e.who, '閃過'); arena.cheer(0.5); break;
+    case 'broken': sound.hurt(); say(e.who, '防守被打破', 1.4); arena.cheer(1); break;
+    case 'down': sound.bell(1); shout('倒地', 1.1); arena.cheer(1.4); break;
+    case 'count': sound.count(); shout(e.n, 0.85); if (e.n % 3 === 1) say(e.who, '快出拳站起來', 1.8); break;
+    case 'getUp': sound.whoosh(); say(e.who, e.left ? `再 ${e.left} 拳` : '站起來了'); break;
+    case 'up': sound.good(); break;
+    case 'roundEnd': sound.bell(3); break;
+    case 'over': {
+      const g = game; sound.bell(3); arena.cheer(1.4);
+      setTimeout(() => { if (game === g && screen === 'hud') { sound.win(); results(e); } }, 1900);
+    }
+  }
+}
+
 function onEvent(e) {
+  if (game instanceof Duel) return onDuel(e);
   switch (e.kind) {
     case 'bell': sound.bell(2); shout('開打', 0.9); arena.cheer(0.7); break;
     case 'throw': sound.whoosh(); arena.throwPunch(e.side, e.type); if (e.tired) note('體力不足，先防守'); break;
@@ -256,6 +319,16 @@ function drawHud() {
     if ($('downs').childElementCount !== f.downs) $('downs').innerHTML = '<i></i>'.repeat(f.downs);
     if (!game.combo) $('combo').classList.remove('on');
   }
+  if (game instanceof Duel) {
+    const [a, b] = game.fighters, c = String(Math.max(0, Math.ceil(game.clock))), r = `第 ${game.round} 回合`;
+    for (const [f, hp, st, dn] of [[a, 'hp-me', 'stamina', 'downs-me'], [b, 'hp-foe', 'stamina2', 'downs']]) {
+      $(hp).style.width = f.hp + '%'; $(st).style.width = Math.max(0, f.stamina) + '%'; $(st).parentElement.classList.toggle('low', f.stamina < 25);
+      if ($(dn).childElementCount !== f.downs) $(dn).innerHTML = '<i></i>'.repeat(f.downs);
+    }
+    if ($('clock').textContent !== c) { $('clock').textContent = c; if (+c <= 5 && +c > 0 && game.phase === 'fight') sound.tick(); }
+    if ($('round').textContent !== r) $('round').textContent = r;
+    return;
+  }
   if (game instanceof StreetGame) {
     const c = String(Math.ceil(game.clock)), s = game.score.toLocaleString(), f = String(game.stats.ko);
     if ($('clock').textContent !== c) { $('clock').textContent = c; if (+c <= 5 && +c > 0 && +c < START_TIME) sound.tick(); }
@@ -269,6 +342,10 @@ function drawHud() {
 }
 
 function restPanel() {
+  if (game instanceof Duel) {
+    const [a, b] = game.fighters;
+    return panel({ title: '休息', stats: [['1P 血量', Math.round(a.hp)], ['2P 血量', Math.round(b.hp)]], main: [`直接開始第 ${game.round + 1} 回合`, () => { game.nextRound(); show('hud'); }], alt: ['離開', toMenu], raise: true });
+  }
   const s = game.stats;
   panel({ title: '休息', text: '', stats: [['出拳', s.thrown - s.kicks], ['踢腿', s.kicks], ['最長連擊', s.bestCombo], ['閃過', s.dodged]], main: [`直接開始第 ${game.round + 1} 回合`, () => { game.nextRound(); show('hud'); }], alt: ['離開', toMenu], raise: true });
 }
@@ -276,15 +353,35 @@ function restPanel() {
 // ---------- 輸入 ----------
 function readCamera(now) {
   if (!tracker.poll(now)) return;
+  if (want === 'duel') return readDuo(now);
   const o = last = pose.update(tracker.landmarks, tracker.aspect, now);
   body.style.setProperty('--ar', tracker.aspect.toFixed(3));
-  drawSkeleton(tracker.landmarks, o);
+  drawSkeleton([[tracker.landmarks, o]]);
   if (screen === 'setup' && body.classList.contains('live')) return setupGuide(o);
   if (screen === 'hud' && !paused && !countdown) for (const e of o.events) if (e.kind === 'punch' || e.kind === 'kick') game.punch(e); else if (e.kind === 'step') game.step?.();
   if (screen === 'hud' && countdown) for (const e of o.events) if (e.kind === 'punch' || e.kind === 'kick') arena.throwPunch(e.side, e.type);
 }
 
+function readDuo(now) {
+  const lms = slots.assign(tracker.people);
+  const os = [pose.update(lms[0], tracker.aspect, now), pose2.update(lms[1], tracker.aspect, now)];
+  [last, last2] = os;
+  body.style.setProperty('--ar', tracker.aspect.toFixed(3));
+  drawSkeleton([[lms[0], os[0], '#e5341d'], [lms[1], os[1], '#3f8fe0']]);
+  if (screen === 'setup' && body.classList.contains('live')) return duoGuide(os);
+  if (screen === 'hud' && !paused && game) os.forEach((o, i) => { for (const e of o.events) if (e.kind === 'punch' || e.kind === 'kick') game.punch(i, e); });
+}
+
+function applyDuo() {
+  game.fighters.forEach((f, i) => {
+    const h = duoHeld[i];
+    if (source === 'touch') f.input = { guard: h.has('guard'), dodge: h.has('left') ? 'left' : h.has('down') ? 'down' : '', lean: h.has('left') ? -1.4 : 0, duck: h.has('down') ? 1.5 : 0, hands: null };
+    else { const o = [last, last2][i]; if (fresh(o, 400)) f.input = o; else f.input = { guard: false, dodge: '', lean: 0, duck: 0, hands: null }; }
+  });
+}
+
 function applyInput() {
+  if (game instanceof Duel) return applyDuo();
   if (source === 'touch') {
     const d = ['left', 'right', 'down'].find(k => held.has(k)) || '';
     const i = { guard: held.has('guard'), dodge: d, lean: d === 'left' ? -1.4 : d === 'right' ? 1.4 : 0, duck: d === 'down' ? 1.5 : 0, hands: null };
@@ -295,11 +392,13 @@ function applyInput() {
 }
 
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
-function drawSkeleton(lm, o) {
+function drawSkeleton(list) {
   const c = $('skeleton'), v = $('video'), W = v.videoWidth, H = v.videoHeight;
   if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
   const g = c.getContext('2d'); g.clearRect(0, 0, W, H);
-  if (!lm) return;
+  for (const [lm, o, col] of list) if (lm) drawBody(g, lm, o, W, H, col);
+}
+function drawBody(g, lm, o, W, H, fist = '#e5341d') {
   const ok = i => (lm[i].visibility ?? 1) > 0.4, u = H / 100;
   g.lineCap = 'round';
   for (const [w, col] of [[3.6 * u, '#1b1512'], [1.9 * u, '#fff1d0']]) {
@@ -309,29 +408,29 @@ function drawSkeleton(lm, o) {
   }
   for (const i of [15, 16]) {
     if (!ok(i)) continue;
-    g.beginPath(); g.arc(lm[i].x * W, lm[i].y * H, 4.2 * u, 0, 7); g.fillStyle = o.guard ? '#ffc21a' : '#e5341d'; g.fill(); g.lineWidth = 1.4 * u; g.strokeStyle = '#1b1512'; g.stroke();
+    g.beginPath(); g.arc(lm[i].x * W, lm[i].y * H, 4.2 * u, 0, 7); g.fillStyle = o.guard ? '#ffc21a' : fist; g.fill(); g.lineWidth = 1.4 * u; g.strokeStyle = '#1b1512'; g.stroke();
   }
 }
 
 function watchPlayer(dt) {
   if (source !== 'camera' || screen !== 'hud' || paused || !tracker.stream || ['rest', 'over'].includes(game.phase)) return;
-  const ok = last?.tracked && performance.now() - last.t < 1500;
+  const missing = players().findIndex(o => !fresh(o, 1500)), ok = missing < 0;
   lostFor = ok ? 0 : lostFor + dt;
-  if (lostFor > 1.3 && game.phase !== 'over') {
+  if (lostFor > (want === 'duel' ? 2 : 1.3) && game.phase !== 'over') {
     paused = 'lost'; seenFor = 0;
-    panel({ title: '看不到你', text: '回到鏡頭前，讓頭和雙手都在畫面裡，比賽會自動繼續。', main: ['繼續', resume], alt: ['離開', toMenu] });
+    panel({ title: want === 'duel' ? `看不到 ${missing + 1}P` : '看不到你', text: '回到鏡頭前，讓頭和雙手都在畫面裡，比賽會自動繼續。', main: ['繼續', resume], alt: ['離開', toMenu] });
   }
 }
 
 function handsFree(dt) {
   if (screen !== 'panel' || source !== 'camera') return;
   if (paused === 'lost') {
-    seenFor = last?.tracked && performance.now() - last.t < 400 ? seenFor + dt : 0;
+    seenFor = players().every(o => fresh(o, 400)) ? seenFor + dt : 0;
     if (seenFor > 0.8) resume();
     return;
   }
   if (!panelRaise) return;
-  const up = last?.raise && performance.now() - last.t < 400;
+  const up = players().some(o => fresh(o, 400) && o.raise);
   if (!up) handWasDown = true;      // 贏了舉手慶祝不算，要先放下再舉
   dwell = Math.max(0, Math.min(1, dwell + (up && handWasDown ? dt / 1.5 : -dt * 2)));
   $('dwell').style.transform = `scaleX(${dwell})`;
@@ -361,10 +460,14 @@ function frame(now) {
     if (game) {
       if (game.phase === 'rest' && was !== 'rest') setTimeout(() => game?.phase === 'rest' && restPanel(), 700);
       if (was === 'rest' && game.phase === 'fight') show('hud');
-      if (game.phase === 'rest' && screen === 'panel') $('panel-text').textContent = `深呼吸，${Math.max(0, Math.ceil(REST_TIME - game.phaseT))} 秒後開始下一回合。`;
+      if (game.phase === 'rest' && screen === 'panel') $('panel-text').textContent = `深呼吸，${Math.max(0, Math.ceil((game instanceof Duel ? DUEL_REST : REST_TIME) - game.phaseT))} 秒後開始下一回合。`;
       if (screen === 'hud') drawHud();
     }
   }
+
+  // 連續掉到 30fps 以下就降低解析度，優先保住動作反應。要在繪製之前改，不然會閃一格空白
+  slow += ((dt > 0.036 ? 1 : 0) - slow) * 0.01;
+  if (slow > 0.6 && (arena.quality || 1) > 0.6) { arena.setQuality((arena.quality || 1) - 0.2); slow = 0; }
 
   const f = game instanceof Fight ? game : null;
   arena.render(dt, game?.act, {
@@ -374,9 +477,6 @@ function frame(now) {
   });
   $('flash').style.opacity = arena.red * 0.75;
 
-  // 連續掉到 30fps 以下就降低解析度，優先保住動作反應
-  slow += ((dt > 0.036 ? 1 : 0) - slow) * 0.01;
-  if (slow > 0.6 && (arena.quality || 1) > 0.6) { arena.setQuality((arena.quality || 1) - 0.2); slow = 0; }
 }
 
 // ---------- 螢幕常亮、切換 App ----------
@@ -399,6 +499,7 @@ $('btn-touch').onclick = () => { control = control === 'touch' ? 'camera' : 'tou
 drawControl();
 $('btn-fight').onclick = () => begin('fight', control);
 $('btn-street').onclick = () => begin('street', control);
+$('btn-duel').onclick = () => begin('duel', control);
 $('btn-drill').onclick = () => begin('drill', control);
 $('btn-pause').onclick = pause;
 $('btn-skip').onclick = () => game?.skip?.();
@@ -416,14 +517,29 @@ for (const b of document.querySelectorAll('[data-hold]')) {
   b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); held.add(k); b.classList.add('held'); });
   b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('lostpointercapture', off);
 }
+// 雙人觸控：每人一組按鍵，左右手自動輪流
+const duoSide = ['L', 'L'];
+function duoPress(i, k) {
+  if (source !== 'touch' || screen !== 'hud' || paused || !(game instanceof Duel)) return;
+  if (['guard', 'left', 'down'].includes(k)) return duoHeld[i].add(k);
+  duoSide[i] = duoSide[i] === 'L' ? 'R' : 'L'; game.punch(i, { side: duoSide[i], type: k, power: 1 });
+}
+for (const b of document.querySelectorAll('[data-duo]')) {
+  const i = +b.parentElement.dataset.who, k = b.dataset.duo, off = () => { duoHeld[i].delete(k); b.classList.remove('held'); };
+  b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('held'); duoPress(i, k); });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, off);
+}
+const DUO_KEYS = { KeyF: [0, 'straight'], KeyD: [0, 'hook'], KeyV: [0, 'front'], KeyG: [0, 'guard'], KeyS: [0, 'left'], KeyX: [0, 'down'], KeyJ: [1, 'straight'], KeyK: [1, 'hook'], KeyN: [1, 'front'], KeyH: [1, 'guard'], KeyL: [1, 'left'], KeyM: [1, 'down'] };
 addEventListener('keydown', e => {
+  if (want === 'duel') { if (!e.repeat && DUO_KEYS[e.code]) duoPress(...DUO_KEYS[e.code]); if (e.code === 'Escape' && source === 'touch') pause(); return; }
   if (e.repeat || source !== 'touch' || screen !== 'hud') return;
   if (PRACTICE_KEYS[e.code]) doPunch(...PRACTICE_KEYS[e.code]);
   if (HOLD_KEYS[e.code]) { held.add(HOLD_KEYS[e.code]); e.preventDefault(); }
   if (e.code === 'Escape') pause();
 });
+addEventListener('keyup', e => { const k = DUO_KEYS[e.code]; if (k) duoHeld[k[0]].delete(k[1]); });
 addEventListener('keyup', e => HOLD_KEYS[e.code] && held.delete(HOLD_KEYS[e.code]));
-addEventListener('blur', () => held.clear());
+addEventListener('blur', () => { held.clear(); duoHeld.forEach(h => h.clear()); });
 document.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('gesturestart', e => e.preventDefault());
 
@@ -432,4 +548,4 @@ requestAnimationFrame(frame);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(e => console.warn(e));
 
 // 除錯與自動測試用
-window.__lf = { get game() { return game; }, get screen() { return screen; }, get last() { return last; }, tracker, pose, arena };
+window.__lf = { get game() { return game; }, get screen() { return screen; }, get last() { return last; }, get last2() { return last2; }, tracker, pose, pose2, arena };
