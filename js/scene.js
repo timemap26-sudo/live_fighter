@@ -3,6 +3,7 @@ import * as THREE from '../vendor/three/three.module.js';
 import { Boxer, makeGlove, outlined, toon, damp, starShape } from './boxer.js';
 import { MOVES, isKick } from './fight.js';
 import { Street, SKY } from './street-scene.js';
+import { DuelScene } from './duel-scene.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const EYE = V(0, 1.6, 1.42);
@@ -230,6 +231,43 @@ export class Arena {
     this.ring.add(this.boxer.root);
   }
 
+  // ---------- 雙人對打 ----------
+  enterDuel(game) {
+    this.duel ||= new DuelScene(this.ring);
+    this.duelGame = game; this.duel.group.visible = true; this.boxer.root.visible = false; this.zoom = 0;
+    for (const s of ['L', 'R']) { this.gloves[s].h.visible = false; this.kicks[s].h.visible = false; }
+  }
+  leaveDuel() {
+    if (!this.duelGame) return;
+    this.duelGame = null; this.duel.group.visible = false; this.boxer.root.visible = true;
+    for (const s of ['L', 'R']) this.gloves[s].h.visible = true;
+  }
+
+  // who：出手的人
+  onDuelHit(e, guarded) {
+    const d = 1 - e.who, kick = isKick(e.type), p = kick ? this.duel.belly(d) : this.duel.head(d), s = d ? 1 : -1;
+    const big = !guarded && (kick || e.counter || e.type === 'upper');
+    p.z += 0.3; p.x -= s * 0.16; p.y += 0.06;
+    if (guarded) this.duel.men[d].b.block(); else this.duel.men[d].b.hit(e.side, e.type, Math.min(1, e.dmg / 9));
+    this.burst(guarded ? '防' : kick ? '踢' : e.type === 'upper' ? '轟' : e.type === 'hook' ? '碰' : '咚', p, guarded ? 0.3 : big ? 0.55 : 0.4, guarded ? '#1f8a7a' : big ? '#ffc21a' : e.who ? '#1c5fa8' : '#e5341d');
+    if (!guarded) this.spray(p, { x: s, y: e.type === 'upper' ? 1.4 : 0.3, z: 0.2 }, big ? 16 : 8);
+    this.shake = Math.max(this.shake, guarded ? 0.12 : big ? 0.6 : 0.3); this.freeze = guarded ? 0.02 : big ? 0.075 : 0.04;
+    this.excite = Math.min(1.4, this.excite + (big ? 0.35 : 0.1));
+  }
+
+  renderDuel(dt) {
+    const { cam } = this, g = this.duelGame, narrow = cam.aspect < 1;
+    this.shake = Math.max(0, this.shake - dt * 3.2); this.red = 0; this.excite = Math.max(0, this.excite - dt * 0.35); this.orbit = damp(this.orbit, 0, 3.2, dt);
+    this.zoom = damp(this.zoom, g.phase === 'down' || g.phase === 'over' ? 1 : 0, 2.5, dt);
+    const sh = this.shake * 0.03, z = (narrow ? 2.7 : 2.62) - this.zoom * 0.3;
+    cam.position.set(Math.sin(this.t * 0.4) * 0.12 + Math.sin(this.t * 71) * sh, 1.42 + Math.sin(this.t * 83) * sh, z);
+    cam.lookAt(0, narrow ? 1.05 : 1.16, 0);
+    this.duel.update(dt, g);
+    this.lanterns.forEach(l => (l.rotation.z = Math.sin(this.t * 0.9 + l.userData.p) * 0.05));
+    this.updateCrowd(); this.updateFx(dt);
+    this.renderer.render(this.scene, cam);
+  }
+
   // ---------- 街頭亂鬥 ----------
   enterStreet(game) {
     this.street ||= new Street(this.scene); this.street.camera = this.cam;
@@ -322,6 +360,7 @@ export class Arena {
     this.t += dt;
     if (this.freeze > 0) { this.freeze -= dt; dt *= 0.08; }
     if (this.inStreet) return this.renderStreet(dt);
+    if (this.duelGame) return this.renderDuel(dt);
     const { cam, view, input } = this;
     this.shake = Math.max(0, this.shake - dt * 3.2); this.red = Math.max(0, this.red - dt * 2.4);
     this.excite = Math.max(0, this.excite - dt * 0.35);

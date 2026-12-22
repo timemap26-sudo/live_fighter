@@ -4,6 +4,7 @@ import * as THREE from '../vendor/three/three.module.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
 export const lerp = (a, b, t) => a + (b - a) * t;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
 const ease = t => 1 - (1 - t) ** 3;
 
@@ -75,6 +76,7 @@ export class Boxer {
     this.kick = V(0, 0, 0); this.kickV = V(0, 0, 0);
     this.headRot = V(0, 0, 0); this.headRotV = V(0, 0, 0);
     this.push = V(0, 0, 0); this.pushV = V(0, 0, 0); this.fold = 0;   // 被踢：整個人往後滑、身體對折
+    this.lean = 0; this.duck = 0; this.legOut = { [-1]: 0, 1: 0 };
     this.fall = 0; this.dizzy = 0; this.hurtT = 0; this.flash = 0;
     this.pose = { action: null, guard: false, stunned: false, down: false, cheer: false };
     this.g = { [-1]: V(-0.17, 1.42, 0.36), 1: V(0.17, 1.4, 0.42) };
@@ -211,6 +213,11 @@ export class Boxer {
     const bob = Math.sin(t * 5.2) * 0.022, sway = Math.sin(t * 1.7) * 0.055;
     let twist = 0, lean = 0, crouch = 0, rate = 13;
     for (const s of [-1, 1]) goal[s].y += Math.sin(t * 5.2 + s) * 0.012;
+    // 雙人對打：拳頭跟著本人的手
+    if (p.hands) for (const [k, s] of [['L', 1], ['R', -1]]) {
+      const w = p.hands[k]; if (!w) continue;
+      goal[s].set(clamp(-w.x * 0.36, -0.55, 0.55), clamp(1.4 + w.y * 0.34, 0.85, 2.05), 0.34);
+    }
     if (p.guard) { goal[-1].set(-0.095, 1.62, 0.33); goal[1].set(0.095, 1.6, 0.35); crouch = 0.05; }
     if (p.stunned) { goal[-1].set(-0.34, 1.02, 0.16 + Math.sin(t * 7) * 0.05); goal[1].set(0.34, 1.0, 0.16 + Math.cos(t * 7) * 0.05); }
     if (p.cheer) { goal[-1].set(-0.3, 2.05 + bob * 2, 0.1); goal[1].set(0.3, 2.05 - bob * 2, 0.1); }
@@ -235,9 +242,12 @@ export class Boxer {
 
     // 身體
     const wob = this.dizzy;
+    this.lean = damp(this.lean, p.lean || 0, 16, dt); this.duck = damp(this.duck, p.duck || 0, 16, dt);
+    crouch += this.duck * 0.24;
     this.body.rotation.y = damp(this.body.rotation.y, twist, 16, dt);
-    this.body.rotation.x = damp(this.body.rotation.x, lean + this.fold * 0.55 + (p.stunned ? 0.12 : 0), 14, dt);
-    this.body.position.set(sway + this.kick.x * 0.35 + Math.sin(t * 4) * 0.06 * wob, bob - crouch, this.kick.z * 0.4);
+    this.body.rotation.x = damp(this.body.rotation.x, lean + this.fold * 0.55 + (p.stunned ? 0.12 : 0) + this.duck * 0.2 - (p.leg ? 0.28 : 0), 14, dt);
+    this.body.rotation.z = this.lean * 0.16;
+    this.body.position.set(sway - this.lean * 0.2 + this.kick.x * 0.35 + Math.sin(t * 4) * 0.06 * wob, bob - crouch, this.kick.z * 0.4);
     const h = this.head;
     h.position.set(this.kick.x, 1.67 + this.kick.y - crouch * 0.3, this.kick.z + (p.guard ? -0.03 : 0.02));
     h.rotation.set(this.headRot.x + Math.sin(t * 5) * 0.12 * wob, this.headRot.y - this.body.rotation.y * 0.75, this.headRot.z + Math.sin(t * 4) * 0.28 * wob);
@@ -262,8 +272,19 @@ export class Boxer {
     this.hip.position.set(this.body.position.x * 0.7, 0.85 + this.body.position.y, 0);
     for (const s of [-1, 1]) {
       const { short, hem, shin, knee, boot } = this.legs[s];
-      const hp = V(s * 0.105 + this.hip.position.x, 0.83 + this.body.position.y, 0), ft = boot.position.clone().setY(0.2);
-      const kn = elbowOf(hp, ft, 0.35, 0.34, V(s * 0.35, 0, 1));
+      const hp = V(s * 0.105 + this.hip.position.x, 0.83 + this.body.position.y, 0);
+      // 踢腿：腳從地上抬到對方肚子，腳底朝前
+      const L = p.leg?.side === s ? p.leg : null, on = L ? (L.t < 0.19 ? ease(L.t / 0.19) : L.t < 0.3 ? 1 : Math.max(0, 1 - (L.t - 0.3) / 0.2)) : 0;
+      const q = this.legOut[s] = damp(this.legOut[s], on, 40, dt);
+      boot.position.set(s * 0.21, 0, s * 0.13); boot.rotation.set(0, s * 0.3, 0);
+      if (q > 0.01) {
+        if (L) this.legAt = V(L.at.x + (L.type === 'round' ? s * 0.12 : 0), L.at.y, L.at.z - 0.3);
+        const swing = L?.type === 'round' ? s * 0.7 * Math.sin(q * Math.PI) : 0;
+        boot.position.lerp(this.legAt, q); boot.position.x += swing;
+        boot.rotation.set(-1.45 * q, s * 0.3 * (1 - q), L?.type === 'round' ? s * 1.1 * q : 0);
+      }
+      const ft = boot.position.clone().add(V(0, 0.2, 0).applyEuler(boot.rotation)), len = Math.max(0.35, hp.distanceTo(ft) * 0.51);
+      const kn = elbowOf(hp, ft, len, Math.max(0.34, len), V(s * 0.35, q * 0.8, 1));
       const mid = hp.clone().lerp(kn, 0.86);
       short.userData.set(hp, mid); hem.userData.set(mid, hp.clone().lerp(kn, 0.95)); shin.userData.set(kn, ft); knee.position.copy(kn);
     }

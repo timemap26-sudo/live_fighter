@@ -10,7 +10,9 @@ export class Tracker {
     this.fileset = null;
     this.landmarker = null;
     this.delegate = '';
-    this.landmarks = null;
+    this.landmarks = null;      // 第一個人
+    this.people = [];           // 所有人
+    this.poses = 1;
     this.lastTime = -1;
     this.lastStamp = 0;
     this.fps = 0;
@@ -20,14 +22,15 @@ export class Tracker {
   }
 
   // 先要鏡頭權限（必須在點擊當下呼叫，Safari 才會跳詢問）
-  async openCamera() {
+  // wide：雙人用，左右要裝得下兩個人
+  async openCamera(wide = this.poses > 1) {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw Object.assign(new Error('no camera api'), { name: window.isSecureContext ? 'NotSupported' : 'Insecure' });
     }
     this.closeCamera();
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30, max: 60 } },
+      video: { facingMode: 'user', width: { ideal: wide ? 1280 : 640 }, height: { ideal: wide ? 720 : 480 }, frameRate: { ideal: 30, max: 60 } },
     });
     this.stream = stream;
     this.video.srcObject = stream;
@@ -37,13 +40,19 @@ export class Tracker {
   closeCamera() {
     this.stream?.getTracks().forEach(t => t.stop());
     this.stream = null;
-    this.landmarks = null;
+    this.landmarks = null; this.people = [];
   }
 
   // iPad 切到背景再回來，鏡頭常被系統收走
   get alive() {
     const t = this.stream?.getVideoTracks()[0];
     return !!t && t.readyState === 'live' && !t.muted;
+  }
+
+  async setPoses(n) {
+    if (n === this.poses) return;
+    this.poses = n; this.samples = [];
+    await this.landmarker?.setOptions({ numPoses: n });
   }
 
   async loadModel(onProgress, preferred = 'GPU') {
@@ -64,7 +73,7 @@ export class Tracker {
     this.landmarker = null;
     this.landmarker = await PoseLandmarker.createFromOptions(this.fileset, {
       baseOptions: { modelAssetBuffer: this.modelData.slice(), delegate },
-      runningMode: 'VIDEO', numPoses: 1,
+      runningMode: 'VIDEO', numPoses: this.poses,
       minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5,
     });
     this.delegate = delegate;
@@ -79,14 +88,15 @@ export class Tracker {
     const stamp = Math.max(now, this.lastStamp + 1);
     try {
       const t0 = performance.now();
-      this.landmarks = this.landmarker.detectForVideo(v, stamp).landmarks[0] || null;
+      this.people = this.landmarker.detectForVideo(v, stamp).landmarks;
+      this.landmarks = this.people[0] || null;
       const ms = performance.now() - t0;
       this.cost += (ms - this.cost) * 0.1;
       this.failures = 0;
       // 有些裝置的 GPU 模式反而慢：略過暖機後取樣，太慢就換 CPU 試一次
       if (this.delegate === 'GPU' && this.samples.push(ms) === 16) {
         const mid = this.samples.slice(6).sort((a, b) => a - b)[5];
-        if (mid > 70) this.create('CPU').catch(e => console.error(e));
+        if (mid > 70 * this.poses) this.create('CPU').catch(e => console.error(e));
       }
     } catch (e) {
       console.error(e);

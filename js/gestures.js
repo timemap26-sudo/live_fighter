@@ -32,6 +32,7 @@ export const TUNING = {
   kickCooldown: 450,     // ms，同一隻腳的最短間隔
   maxSpeed: 30,          // 超過這速度視為骨架點跳動，不採用
   leanAt: 0.38,          // 頭部側移多少算閃躲
+  far: 0.095,            // 肩寬占畫面多少以下算站太遠
   duckAt: 0.36,          // 頭部下沉多少算蹲下
 };
 
@@ -105,7 +106,7 @@ export class PoseInterpreter {
     if (wasLost) for (const s of 'LR') { this.arms[s].hist = []; this.arms[s].pending = null; this.legs[s].hist = []; this.legs[s].pending = null; }
 
     const inFrame = rawSw / aspect;
-    if (inFrame < 0.095) out.hint = 'far';
+    if (inFrame < this.k.far) out.hint = 'far';
     else if (inFrame > 0.44) out.hint = 'near';
     else if (nose.y < 0.05) out.hint = 'high';
     out.tracked = true;
