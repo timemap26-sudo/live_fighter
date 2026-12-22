@@ -1,0 +1,299 @@
+// 第一人稱擂台：場景、對手、玩家的手套、打擊特效。
+import * as THREE from '../vendor/three/three.module.js';
+import { Boxer, makeGlove, outlined, toon, damp, starShape } from './boxer.js';
+import { MOVES } from './fight.js';
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const EYE = V(0, 1.6, 1.42);
+const RED = 0xe5341d, CREAM = 0xfff1d0, TEAL = 0x0f6b63;
+
+export class Arena {
+  constructor(canvas) {
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+    r.toneMapping = THREE.NoToneMapping;
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x0b3f3c);
+    this.scene.fog = new THREE.Fog(0x0b3f3c, 6, 15);
+    this.cam = new THREE.PerspectiveCamera(58, 1, 0.05, 40);
+    this.scene.add(this.cam);
+    this.t = 0; this.shake = 0; this.freeze = 0; this.red = 0;
+    this.view = { x: 0, y: 0, roll: 0 };
+    this.input = { lean: 0, duck: 0, guard: false, hands: null };
+    this.playerFall = 0; this.playerDown = false;
+    this.orbit = 1;                 // 1 = 選單的繞場鏡頭，0 = 第一人稱
+    this.menu = true;
+    this.excite = 0;
+    this.buildRing(); this.buildCrowd(); this.buildGloves(); this.buildFx();
+    this.resize();
+    new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
+  }
+
+  resize() {
+    const el = this.renderer.domElement.parentElement, w = el.clientWidth || 1, h = el.clientHeight || 1;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2) * (this.quality || 1));
+    this.renderer.setSize(w, h, false);
+    this.cam.aspect = w / h;
+    this.cam.fov = w / h < 1 ? 74 : 58;   // 直拿時把視角放寬
+    this.cam.updateProjectionMatrix();
+  }
+
+  // 跟不上 30fps 就降解析度
+  setQuality(q) { if (q !== this.quality) { this.quality = q; this.resize(); } }
+
+  buildRing() {
+    const s = this.scene;
+    s.add(new THREE.HemisphereLight(0xfff4dc, 0x2f6f68, 1.5));
+    const key = new THREE.DirectionalLight(0xfff0d0, 2.6);
+    key.position.set(1.8, 5, 3.2); key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    Object.assign(key.shadow.camera, { left: -2.5, right: 2.5, top: 3, bottom: -2, near: 1, far: 11 });
+    key.shadow.bias = -0.002; key.shadow.normalBias = 0.03;
+    s.add(key, key.target);
+    // 地板：中央印拳套標誌
+    const c = document.createElement('canvas'); c.width = c.height = 1024;
+    const g = c.getContext('2d');
+    g.fillStyle = '#e9d9b4'; g.fillRect(0, 0, 1024, 1024);
+    g.strokeStyle = '#d9452c'; g.lineWidth = 34; g.strokeRect(70, 70, 884, 884);
+    g.beginPath(); g.arc(512, 512, 235, 0, 7); g.fillStyle = '#d9452c'; g.fill();
+    g.beginPath(); g.arc(512, 512, 200, 0, 7); g.lineWidth = 9; g.strokeStyle = '#fff1d0'; g.stroke();
+    g.fillStyle = '#fff1d0'; g.font = '900 250px "LF Display","PingFang TC","Noto Sans TC",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('拳', 512, 524);
+    g.globalAlpha = 0.05; g.fillStyle = '#3a2412';
+    for (let i = 0; i < 260; i++) { g.beginPath(); g.ellipse(Math.random() * 1024, Math.random() * 1024, 4 + Math.random() * 40, 2 + Math.random() * 12, Math.random() * 3, 0, 7); g.fill(); }
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 6.4).rotateX(-Math.PI / 2), toon(0xffffff, { map: tex }));
+    floor.receiveShadow = true;
+    const apron = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1, 6.8), toon(RED)); apron.position.y = -0.51;
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(50, 50).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x072d2b })); ground.position.y = -1;
+    s.add(floor, apron, ground);
+    // 角柱與圍繩
+    const R = 2.95;
+    [[-1, -1, RED], [1, -1, 0x1c5fa8], [1, 1, RED], [-1, 1, 0x1c5fa8]].forEach(([x, z, col]) => {
+      const post = outlined(new THREE.CylinderGeometry(0.075, 0.075, 1.5, 16), toon(0x8b9490)); post.position.set(x * R, 0.75, z * R); s.add(post);
+      const pad = outlined(new THREE.BoxGeometry(0.2, 1.05, 0.2), toon(col)); pad.position.set(x * (R - 0.1), 0.82, z * (R - 0.1)); pad.rotation.y = Math.PI / 4; s.add(pad);
+    });
+    [[0.45, RED], [0.82, CREAM], [1.19, 0x1c5fa8]].forEach(([y, col]) => {
+      for (let i = 0; i < 4; i++) {
+        const rope = outlined(new THREE.CylinderGeometry(0.024, 0.024, R * 2, 10), toon(col));
+        rope.rotation.set(i % 2 ? Math.PI / 2 : 0, 0, i % 2 ? 0 : Math.PI / 2);
+        rope.position.set(i === 1 ? R : i === 3 ? -R : 0, y, i === 0 ? -R : i === 2 ? R : 0); s.add(rope);
+      }
+    });
+    // 頂棚：一串串燈籠
+    this.lanterns = [];
+    const lg = new THREE.SphereGeometry(0.2, 18, 14).scale(1, 0.82, 1), cap = new THREE.CylinderGeometry(0.085, 0.085, 0.05, 14);
+    const glow = this.glowTexture();
+    for (let row = 0; row < 3; row++) for (let i = 0; i < 9; i++) {
+      const x = (i - 4) * 1.35, z = -3.6 - row * 1.8, y = 3.35 + row * 0.55 - Math.cos((i - 4) * 0.36) * 0.35;
+      const m = new THREE.Group();
+      const body = new THREE.Mesh(lg, new THREE.MeshBasicMaterial({ color: (i + row) % 3 ? 0xf0492c : 0xffc85a, fog: false }));
+      m.add(body);
+      for (const s2 of [-1, 1]) { const k = new THREE.Mesh(cap, new THREE.MeshBasicMaterial({ color: 0x3a1a10 })); k.position.y = s2 * 0.165; m.add(k); }
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: 0xff8a4a, transparent: true, opacity: 0.34, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); sp.scale.setScalar(1.15); m.add(sp);
+      m.position.set(x, y, z); m.userData.p = i * 0.8 + row; s.add(m); this.lanterns.push(m);
+    }
+  }
+
+  glowTexture() {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d'), k = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+    k.addColorStop(0, 'rgba(255,255,255,1)'); k.addColorStop(0.4, 'rgba(255,255,255,.35)'); k.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = k; g.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+  }
+
+  buildCrowd() {
+    const n = 230, geo = new THREE.CapsuleGeometry(0.2, 0.42, 4, 10), hg = new THREE.SphereGeometry(0.15, 14, 10);
+    this.crowd = new THREE.InstancedMesh(geo, toon(0xffffff), n);
+    this.heads = new THREE.InstancedMesh(hg, toon(0xffffff), n);
+    const col = [0x1d837a, 0x15605a, 0x2b9488, 0xa8432f, 0x0f4e49, 0xc99a3e], skin = [0xb98158, 0x8c5c3e, 0xd49f75];
+    this.seats = [];
+    for (let i = 0; i < n; i++) {
+      const row = Math.floor(i / 46), a = -Math.PI * 1.02 + (i % 46) / 45 * Math.PI * 1.04, r = 4.6 + row * 0.85;
+      this.seats.push({ x: Math.cos(a) * r + (row % 2) * 0.2, z: Math.sin(a) * r * 0.95, y: -0.25 + row * 0.42, p: Math.random() * 6, s: 0.9 + Math.random() * 0.25 });
+      this.crowd.setColorAt(i, new THREE.Color(col[Math.floor(Math.random() * col.length)]).multiplyScalar(0.85));
+      this.heads.setColorAt(i, new THREE.Color(skin[i % 3]).multiplyScalar(0.7));
+    }
+    this.crowd.frustumCulled = this.heads.frustumCulled = false;
+    this.scene.add(this.crowd, this.heads);
+    this.updateCrowd();
+  }
+
+  updateCrowd() {
+    const m = this.m4 ||= new THREE.Matrix4(), e = Math.min(1, this.excite);
+    this.seats.forEach((s, i) => {
+      const y = s.y + Math.abs(Math.sin(this.t * (2 + e * 5) + s.p)) * (0.04 + e * 0.24);
+      m.makeScale(s.s, s.s, s.s).setPosition(s.x, y, s.z); this.crowd.setMatrixAt(i, m);
+      m.setPosition(s.x, y + 0.55 * s.s, s.z); this.heads.setMatrixAt(i, m);
+    });
+    this.crowd.instanceMatrix.needsUpdate = this.heads.instanceMatrix.needsUpdate = true;
+  }
+
+  buildGloves() {
+    this.gloves = {};
+    for (const [side, s] of [['L', -1], ['R', 1]]) {
+      const g = makeGlove(RED, CREAM), h = new THREE.Group();
+      if (s > 0) g.scale.x = -1;
+      g.rotation.y = Math.PI;                       // 拳面朝前 (-z)
+      g.scale.x *= -1;
+      const arm = outlined(new THREE.CylinderGeometry(0.05, 0.068, 0.5, 18).rotateX(-Math.PI / 2), toon(0xe9b48c)); arm.position.z = 0.4;
+      h.add(g, arm); h.scale.setScalar(0.64);
+      this.cam.add(h);
+      this.gloves[side] = { h, s, pos: V(s * 0.24, -0.3, -0.6), t: 1, type: 'straight', on: 0 };
+    }
+  }
+
+  buildFx() {
+    this.fx = [];
+    // 汗珠
+    const n = this.sweatN = 60;
+    this.sweat = new THREE.InstancedMesh(new THREE.SphereGeometry(0.014, 6, 5), new THREE.MeshBasicMaterial({ color: 0xf4ffff }), n);
+    this.sweat.frustumCulled = false;
+    this.drops = Array.from({ length: n }, () => ({ p: V(0, -9, 0), v: V(0, 0, 0), life: 0 }));
+    this.nextDrop = 0;
+    this.scene.add(this.sweat);
+    this.labels = {};
+  }
+
+  // 海報字「碰」「咚」爆炸框
+  burst(text, pos, size, fill) {
+    const key = text + fill;
+    if (!this.labels[key]) {
+      const c = document.createElement('canvas'); c.width = c.height = 256;
+      const g = c.getContext('2d'); g.translate(128, 128);
+      const star = (R, r, col, rot) => { g.beginPath(); for (let i = 0; i < 24; i++) { const q = (i % 2 ? r : R) * (0.9 + (i * 7 % 5) * 0.035), a = rot + i * Math.PI / 12; g.lineTo(Math.cos(a) * q, Math.sin(a) * q); } g.closePath(); g.fillStyle = col; g.fill(); };
+      star(126, 84, '#1b1512', 0); star(114, 76, fill, 0); star(92, 60, '#fff4dc', 0.1);
+      g.fillStyle = '#1b1512'; g.font = `900 ${text.length > 1 ? 58 : 88}px "LF Display","PingFang TC","Noto Sans TC",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 0, 5);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; this.labels[key] = t;
+    }
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.labels[key], transparent: true, depthTest: false, fog: false, rotation: (Math.random() - 0.5) * 0.6 }));
+    s.position.copy(pos); s.renderOrder = 10; this.scene.add(s);
+    this.fx.push({ s, t: 0, size });
+  }
+
+  spray(pos, dir, n) {
+    for (let i = 0; i < n; i++) {
+      const d = this.drops[this.nextDrop++ % this.sweatN];
+      d.p.copy(pos); d.life = 0.7;
+      d.v.set(dir.x * 2 + (Math.random() - 0.5) * 2.4, 1.2 + Math.random() * 1.8 + dir.y, dir.z * 1.5 + (Math.random() - 0.5) * 1.6);
+    }
+  }
+
+  setOpponent(opp) {
+    if (this.boxer) {
+      this.scene.remove(this.boxer.root);
+      this.boxer.root.traverse(o => { o.geometry?.dispose(); if (o.material && o.material.side !== THREE.BackSide) o.material.dispose(); });
+    }
+    this.boxer = new Boxer(opp.look);
+    this.boxer.root.scale.setScalar(opp.look.bulk > 1.25 ? 1.05 : 1);
+    this.scene.add(this.boxer.root);
+  }
+
+  headPos() { return this.boxer.head.getWorldPosition(V(0, 0, 0)); }
+
+  throwPunch(side, type) { const g = this.gloves[side]; g.t = 0; g.type = type; }
+
+  onHit(e) {
+    const p = this.headPos(); p.z += 0.2;
+    const strong = e.stun || e.counter || e.type === 'upper';
+    this.boxer.hit(e.side, e.type, Math.min(1, e.dmg / 12));
+    p.x += (e.side === 'L' ? -0.16 : 0.16) * (e.type === 'straight' ? 0.7 : 1); p.y += 0.06 + Math.random() * 0.08;
+    this.burst(e.type === 'upper' ? '轟' : strong || e.type === 'hook' ? '碰' : '咚', p, strong ? 0.52 : 0.38, strong ? '#ffc21a' : '#e5341d');
+    this.spray(p, { x: e.side === 'L' ? 1 : -1, y: e.type === 'upper' ? 1.5 : 0, z: -0.6 }, strong ? 16 : 8);
+    this.shake = Math.max(this.shake, strong ? 0.5 : 0.25); this.freeze = strong ? 0.075 : 0.04;
+    this.excite = Math.min(1.4, this.excite + (strong ? 0.35 : 0.12));
+  }
+  onOppBlock(e) {
+    this.boxer.block();
+    const p = this.headPos(); p.z += 0.32; p.x += e.side === 'L' ? -0.12 : 0.12;
+    this.burst('防', p, 0.27, '#1f8a7a'); this.shake = Math.max(this.shake, 0.1);
+  }
+  onHurt(e, blocked) {
+    this.shake = Math.max(this.shake, blocked ? (e.heavy ? 0.6 : 0.3) : 1.1); if (!blocked) this.red = 1;
+    this.view.roll += (e.side || 1) * (blocked ? 0.03 : 0.12);
+    this.freeze = blocked ? 0.03 : 0.07;
+  }
+  cheer(n = 1) { this.excite = Math.max(this.excite, n); }
+
+  render(dt, act, state) {
+    this.t += dt;
+    if (this.freeze > 0) { this.freeze -= dt; dt *= 0.08; }
+    const { cam, view, input } = this;
+    this.shake = Math.max(0, this.shake - dt * 3.2); this.red = Math.max(0, this.red - dt * 2.4);
+    this.excite = Math.max(0, this.excite - dt * 0.35);
+
+    // 鏡頭跟著玩家的身體閃躲
+    const live = !this.menu;
+    this.orbit = damp(this.orbit, live ? 0 : 1, 3.2, dt);
+    view.x = damp(view.x, live ? THREE.MathUtils.clamp(input.lean, -1.7, 1.7) * 0.27 : 0, 16, dt);
+    view.y = damp(view.y, live ? -Math.max(0, Math.min(1.7, input.duck)) * 0.27 : 0, 16, dt);
+    view.roll = damp(view.roll, live ? -Math.max(-1.5, Math.min(1.5, input.lean)) * 0.05 : 0, 10, dt);
+    this.playerFall = damp(this.playerFall, this.playerDown ? 1 : 0, this.playerDown ? 5 : 3, dt);
+    const o = this.orbit, a = Math.sin(this.t * 0.25) * 0.32 + 0.12, f = this.playerFall, sh = this.shake * 0.035;
+    const portrait = cam.aspect < 1;
+    const ox = Math.sin(a) * 2.5, oz = Math.cos(a) * 2.5;
+    cam.position.set(
+      (EYE.x + view.x) * (1 - o) + ox * o + Math.sin(this.t * 71) * sh,
+      (EYE.y + view.y + Math.sin(this.t * 2.6) * 0.006) * (1 - o) + 1.5 * o - f * 1.15 + Math.sin(this.t * 83) * sh,
+      EYE.z * (1 - o) + oz * o);
+    // 選單時角色偏右，把左側讓給文字
+    const shift = o * (portrait ? 0 : -0.62);
+    cam.lookAt(shift * Math.cos(a) + view.x * 0.35, 1.47 + (portrait ? -0.3 * o : 0) + view.y * 0.25 + f * 0.9, -shift * Math.sin(a) * o);
+    cam.rotateZ(view.roll + f * 0.55);
+
+    const b = this.boxer;
+    if (b) {
+      if (act) act.heavy = MOVES[act.move].heavy;
+      Object.assign(b.pose, { action: act || null, guard: false, stunned: false, down: false, cheer: false }, state);
+      b.update(dt, EYE);
+    }
+    this.updateGloves(dt);
+    this.lanterns.forEach(l => (l.rotation.z = Math.sin(this.t * 0.9 + l.userData.p) * 0.05));
+    this.updateCrowd();
+    this.updateFx(dt);
+    this.renderer.render(this.scene, cam);
+  }
+
+  updateGloves(dt) {
+    const cam = this.cam, target = this.boxer ? cam.worldToLocal(this.headPos()) : V(0, 0, -1.4);
+    const wide = Math.min(1, cam.aspect / 1.2);
+    for (const side of ['L', 'R']) {
+      const g = this.gloves[side], s = g.s, hand = this.input.hands?.[side];
+      g.t += dt;
+      // 待命位置跟著真實的手移動
+      const rest = V(s * 0.25 * wide, -0.25, -0.6);
+      if (hand) { rest.x += THREE.MathUtils.clamp(hand.x - s * 0.35, -0.7, 0.7) * 0.14; rest.y += THREE.MathUtils.clamp(hand.y + 0.1, -1.2, 0.9) * 0.16; }
+      if (this.input.guard) { rest.x = rest.x * 0.62; rest.y += 0.045; rest.z = -0.52; }
+      if (this.orbit > 0.05) rest.y -= this.orbit * 1.4;
+      if (this.playerDown) rest.y -= 0.25;
+      let rate = 18;
+      const hit = target.clone(); hit.z += 0.17; hit.x += s * 0.05;
+      if (g.t < 0.075) {
+        rate = 48; const q = g.t / 0.075;
+        if (g.type === 'hook') hit.x += s * 0.55 * (1 - q); else if (g.type === 'upper') hit.y -= 0.5 * (1 - q) + 0.07;
+        rest.copy(hit);
+      } else if (g.t < 0.13) { rest.copy(hit); rate = 60; }
+      for (const k of 'xyz') g.pos[k] = damp(g.pos[k], rest[k], rate, dt);
+      g.h.position.copy(g.pos);
+      const out = THREE.MathUtils.clamp((-g.pos.z - 0.6) / 0.6, 0, 1);
+      const yaw = g.type === 'hook' ? s * 1.05 * out : s * 0.12, pitch = g.type === 'upper' ? 0.95 * out : 0.35 * (1 - out);
+      g.h.rotation.set(damp(g.h.rotation.x, pitch, 30, dt), damp(g.h.rotation.y, yaw + s * 0.16 * (1 - out), 30, dt), s * 0.25 * (1 - out));
+    }
+  }
+
+  updateFx(dt) {
+    this.fx = this.fx.filter(f => {
+      f.t += dt; const k = Math.min(1, f.t / 0.07);
+      f.s.scale.setScalar(f.size * (0.5 + 0.65 * k - Math.min(0.15, f.t * 0.6)));
+      f.s.material.opacity = f.t < 0.24 ? 1 : Math.max(0, 1 - (f.t - 0.24) / 0.14);
+      if (f.t < 0.38) return true;
+      this.scene.remove(f.s); f.s.material.dispose(); return false;
+    });
+    const m = this.m4;
+    this.drops.forEach((d, i) => {
+      if (d.life > 0) { d.life -= dt; d.v.y -= 7 * dt; d.p.addScaledVector(d.v, dt); } else d.p.y = -9;
+      m.makeScale(1, 1, 1).setPosition(d.p.x, d.p.y, d.p.z); this.sweat.setMatrixAt(i, m);
+    });
+    this.sweat.instanceMatrix.needsUpdate = true;
+  }
+}

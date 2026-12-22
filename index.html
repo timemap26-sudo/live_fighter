@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<title>隔空拳王</title>
+<meta name="description" content="用 iPad 前鏡頭玩的體感拳擊：站在鏡頭前真的出拳、防守、閃躲。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b3f3c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="隔空拳王">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preload" href="css/display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-screen="menu">
+
+<div id="stage"><canvas id="gl"></canvas></div>
+<div id="flash" aria-hidden="true"></div>
+
+<!-- 鏡頭畫面：準備時放大，比賽時縮在角落 -->
+<div id="cam" aria-hidden="true">
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="skeleton"></canvas>
+</div>
+
+<!-- 主選單 -->
+<main id="menu" class="screen">
+  <h1>隔空拳王</h1>
+  <p class="lead">站到 iPad 前面，真的揮拳。鏡頭看得懂你的直拳、勾拳、防守和閃躲。</p>
+  <div id="picker" role="radiogroup" aria-label="選擇對手"></div>
+  <p id="blurb"></p>
+  <div class="row">
+    <button id="btn-fight" class="big">開打</button>
+    <button id="btn-drill" class="alt">暖身教學</button>
+  </div>
+  <div class="row small">
+    <button id="btn-sound" class="link" aria-pressed="true">音效：開</button>
+    <button id="btn-touch" class="link">不用鏡頭，用觸控玩</button>
+  </div>
+  <p class="note">影像只在這台裝置上即時運算，不會錄影也不會上傳。</p>
+</main>
+
+<!-- 站位與校正 -->
+<section id="setup" class="screen">
+  <button class="back" data-back>返回</button>
+  <div class="tips">
+    <h2>站好位置</h2>
+    <ol>
+      <li>iPad 立在桌上，大約胸口高度</li>
+      <li>後退 1.5 到 2 公尺，露出頭到腰</li>
+      <li>雙拳舉到下巴旁，保持不動</li>
+    </ol>
+    <p class="note">如果畫面會自己追著你跑，請在控制中心關掉「人物居中」。</p>
+  </div>
+  <div class="status">
+    <p id="setup-msg" role="status">正在打開鏡頭</p>
+    <div class="bar"><i id="setup-bar"></i></div>
+  </div>
+</section>
+
+<!-- 比賽資訊 -->
+<section id="hud" class="screen" aria-live="off">
+  <div class="top">
+    <div class="side me"><b>你</b><div class="hp"><i id="hp-me"></i></div><div class="st"><i id="stamina"></i></div></div>
+    <div class="clock"><span id="round">第 1 回合</span><strong id="clock">60</strong></div>
+    <div class="side foe"><b id="foe-name"></b><div class="hp"><i id="hp-foe"></i></div><div class="downs" id="downs"></div></div>
+  </div>
+  <div id="lesson" hidden>
+    <div><h2 id="lesson-title"></h2><p id="lesson-text"></p></div>
+    <div id="pips"></div>
+    <button id="btn-skip" class="alt">跳過這招</button>
+  </div>
+  <div id="cue" hidden><svg viewBox="0 0 100 100" aria-hidden="true"><path id="cue-path"/></svg><b id="cue-text"></b><div class="fuse"><i id="fuse"></i></div></div>
+  <div id="combo"><strong></strong><span>連擊</span></div>
+  <div id="note"></div>
+  <div id="shout"></div>
+  <button id="btn-pause" aria-label="暫停"><svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
+  <div id="pads" hidden>
+    <div class="pad left">
+      <button data-hold="left">左閃</button><button data-hold="down">蹲下</button><button data-hold="right">右閃</button>
+      <button data-hold="guard" class="wide">防守</button>
+    </div>
+    <div class="pad right">
+      <button data-punch="L,hook">左勾拳</button><button data-punch="L,upper">上勾拳</button><button data-punch="R,hook">右勾拳</button>
+      <button data-punch="L,straight" class="half">左直拳</button><button data-punch="R,straight" class="half">右直拳</button>
+    </div>
+  </div>
+</section>
+
+<!-- 回合休息、暫停、結果、錯誤共用的面板 -->
+<section id="panel" class="screen" role="dialog" aria-modal="true" aria-labelledby="panel-title">
+  <div class="card">
+    <h2 id="panel-title"></h2>
+    <p id="panel-text"></p>
+    <dl id="panel-stats"></dl>
+    <div class="row">
+      <button id="panel-main" class="big"><i id="dwell"></i><span></span></button>
+      <button id="panel-alt" class="alt"></button>
+    </div>
+    <p id="panel-hint" class="note"></p>
+  </div>
+</section>
+
+<noscript>這個遊戲需要開啟 JavaScript。</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

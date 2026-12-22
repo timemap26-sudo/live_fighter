@@ -1,0 +1,2 @@
+{"name":"隔空拳王","short_name":"隔空拳王","description":"用鏡頭玩的體感拳擊","lang":"zh-Hant-TW","start_url":"./","scope":"./","display":"fullscreen","background_color":"#0b3f3c","theme_color":"#0b3f3c",
+"icons":[{"src":"icons/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}

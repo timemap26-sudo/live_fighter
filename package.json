@@ -1,0 +1,9 @@
+{
+  "type": "module",
+  "private": true,
+  "name": "live-fighter",
+  "scripts": {
+    "start": "npx http-server -c-1 -p 8080 .",
+    "test": "node --test tests/*.test.js"
+  }
+}
