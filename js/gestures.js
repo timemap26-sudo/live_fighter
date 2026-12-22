@@ -5,9 +5,11 @@
 // 手肘在畫面上一定會被抬到接近肩膀的高度，這個訊號又大又乾淨。
 // 上勾拳是例外（手肘不抬），改看手腕「先沉下去、再快速往上衝」。
 //
+// 踢腿同理：腿朝鏡頭踢出去時，膝蓋會被抬到接近髖部的高度。蹲下時兩膝一起變，用「只有一腳」分開。
+//
 // 所有長度都以肩寬 (sw) 為單位，所以站遠站近都適用。x 已左右鏡像：往右 = 玩家的右邊。
 
-const IDX = { nose: 0, L: { sh: 11, el: 13, wr: 15 }, R: { sh: 12, el: 14, wr: 16 } };
+const IDX = { nose: 0, L: { sh: 11, el: 13, wr: 15, hip: 23, knee: 25, ankle: 27 }, R: { sh: 12, el: 14, wr: 16, hip: 24, knee: 26, ankle: 28 } };
 
 export const TUNING = {
   punchRise: 0.4,        // 手肘抬起比例（0 = 防守位置，1 = 與肩同高）達到多少算出拳
@@ -22,6 +24,11 @@ export const TUNING = {
   upperRise: 0.5,        // 上勾拳：手腕要往上衝多少
   upperSpeed: 3.5,       // 上勾拳：往上的速度 (肩寬/秒)
   dipSpeed: 14,          // 上勾拳：沉手比這還快就當成雜訊
+  kickRise: 0.55,        // 膝蓋抬起比例（0 = 站立，1 = 與髖同高）達到多少算踢腿
+  kickLead: 0.35,        // 要比另一腳多抬多少
+  kickWindow: 300,       // ms，抬腿必須在這段時間內完成
+  kickRearm: 0.3,        // 腳放到多低才能再踢
+  kickCooldown: 450,     // ms，同一隻腳的最短間隔
   maxSpeed: 30,          // 超過這速度視為骨架點跳動，不採用
   leanAt: 0.38,          // 頭部側移多少算閃躲
   duckAt: 0.36,          // 頭部下沉多少算蹲下
@@ -45,6 +52,10 @@ class Arm {
   since(t, ms) { return this.hist.filter(h => t - h.t <= ms); }
 }
 
+class Leg {
+  constructor() { this.hist = []; this.base = -1.25; this.armed = true; this.last = -1e9; this.pending = null; this.rise = 0; }
+}
+
 export class PoseInterpreter {
   constructor(tuning = {}) {
     this.k = { ...TUNING, ...tuning };
@@ -55,6 +66,8 @@ export class PoseInterpreter {
     this.calibrated = false;
     this.resetCalibration();
     this.arms = { L: new Arm(), R: new Arm() };
+    this.legs = { L: new Leg(), R: new Leg() };
+    this.lastKick = -1e9;
     this.prev = {};
     this.skips = {};
     this.lastSeen = -1e9;
@@ -70,7 +83,7 @@ export class PoseInterpreter {
   // lm: 33 個 {x,y,visibility}（0..1，未鏡像）；aspect: 影像寬/高；t: 毫秒
   update(lm, aspect, t) {
     const out = {
-      t, tracked: false, hint: '', guard: false, lean: 0, duck: 0, dodge: '', raise: false,
+      t, tracked: false, hint: '', guard: false, lean: 0, duck: 0, dodge: '', raise: false, legs: false,
       calibration: 0, hands: { L: { x: -0.4, y: -0.1 }, R: { x: 0.4, y: -0.1 } }, events: [],
     };
     const dt = clamp(t - this.lastT, 1, 200);
@@ -87,10 +100,10 @@ export class PoseInterpreter {
     const wasLost = t - this.lastSeen > 700;
     this.lastSeen = t;
     if (!this.sw) this.sw = rawSw;
-    if (wasLost) for (const s of 'LR') { this.arms[s].hist = []; this.arms[s].pending = null; }
+    if (wasLost) for (const s of 'LR') { this.arms[s].hist = []; this.arms[s].pending = null; this.legs[s].hist = []; this.legs[s].pending = null; }
 
     const inFrame = rawSw / aspect;
-    if (inFrame < 0.11) out.hint = 'far';
+    if (inFrame < 0.095) out.hint = 'far';
     else if (inFrame > 0.44) out.hint = 'near';
     else if (nose.y < 0.05) out.hint = 'high';
     out.tracked = true;
@@ -113,6 +126,9 @@ export class PoseInterpreter {
       out.hands[side] = { x: s.x, y: s.up };
     }
 
+    const legs = this.readLegs(lm, pt, sw, t);
+    out.legs = legs.seen;
+
     // 兩拳都在臉旁邊 = 防守
     const nearFace = s => s.up > -0.42 && s.up < 0.75 && Math.abs(s.nx) < 1.0;
     const punching = ['L', 'R'].some(s => this.arms[s].pending || t - this.arms[s].lastPunch < 160);
@@ -121,11 +137,15 @@ export class PoseInterpreter {
     out.raise = (raw.L.ny > 0.55) !== (raw.R.ny > 0.55);
 
     if (!this.calibrated) {
-      this.calibrate(out, raw, nose, rawSw, hands, t);
+      this.calibrate(out, raw, nose, rawSw, hands, t, legs);
       return out;
     }
 
-    for (const side of ['L', 'R']) this.detect(side, side === 'L' ? 'R' : 'L', raw[side], t, out.events);
+    for (const side of ['L', 'R']) this.detectKick(side, side === 'L' ? 'R' : 'L', legs[side], t, out.events);
+    // 踢腿時手會跟著甩、身體會後仰，這段時間不判斷出拳和閃躲
+    const kicking = t - this.lastKick < 380 || Math.abs(this.legs.L.rise - this.legs.R.rise) > this.k.kickLead;
+    if (kicking) for (const s of 'LR') this.arms[s].pending = null;
+    else for (const side of ['L', 'R']) this.detect(side, side === 'L' ? 'R' : 'L', raw[side], t, out.events);
 
     // 閃躲：頭相對中立位置的位移。中立點會慢慢跟著人走，站位跑掉也不會一直判定成閃躲
     const hx = (nose.x - this.neutral.x) / sw, hy = (nose.y - this.neutral.y) / sw;
@@ -135,7 +155,7 @@ export class PoseInterpreter {
     const a = 1 - Math.exp(-dt / (calm ? 2500 : 6000));
     this.neutral.x += (nose.x - this.neutral.x) * a;
     this.neutral.y += (nose.y - this.neutral.y) * a;
-    const d = out.duck > 1 ? 'down' : out.lean < -1 ? 'left' : out.lean > 1 ? 'right' : '';
+    const d = kicking ? '' : out.duck > 1 ? 'down' : out.lean < -1 ? 'left' : out.lean > 1 ? 'right' : '';
     if (d && d !== this.dodge) out.events.push({ kind: 'dodge', dir: d, t });
     if (d || (Math.abs(out.lean) < 0.7 && out.duck < 0.7)) this.dodge = d;
     out.dodge = this.dodge;
@@ -144,14 +164,56 @@ export class PoseInterpreter {
     if (out.guard && calm) {
       const b = 1 - Math.exp(-dt / 3000);
       this.sw += (Math.max(rawSw, this.sw * 0.8) - this.sw) * b;
-      for (const s of ['L', 'R']) if (raw[s].rise < 0.25) this.arms[s].base += (clamp(raw[s].el, -1.15, -0.5) - this.arms[s].base) * b;
+      for (const s of ['L', 'R']) if (raw[s].rise < 0.25) {
+        this.arms[s].base += (clamp(raw[s].el, -1.15, -0.5) - this.arms[s].base) * b;
+        if (legs[s] && legs[s].rise < 0.2) this.legs[s].base += (clamp(legs[s].up, -1.7, -0.9) - this.legs[s].base) * b;
+      }
     }
     return out;
   }
 
   lost(t) {
     if (!this.calibrated && t - this.lastSeen > 500) this.resetCalibration();
-    for (const s of 'LR') this.arms[s].pending = null;
+    for (const s of 'LR') { this.arms[s].pending = null; this.legs[s].pending = null; }
+  }
+
+  // 膝蓋沒入鏡時模型會用猜的，所以要求真的在畫面裡
+  readLegs(lm, pt, sw, t) {
+    const out = { L: null, R: null, seen: false };
+    for (const s of ['L', 'R']) {
+      const leg = this.legs[s], { hip, knee, ankle } = IDX[s];
+      const ok = i => lm[i] && (lm[i].visibility ?? 1) > 0.5 && lm[i].y < 1.02;
+      if (!ok(hip) || !ok(knee)) { leg.rise = 0; leg.hist = []; continue; }
+      const h = pt(hip), k = pt(knee), a = pt(ankle);
+      const r = { t, up: -(k.y - h.y) / sw, sx: (a.x - k.x) / sw, sy: -(a.y - k.y) / sw };
+      r.rise = leg.rise = (r.up - leg.base) / -leg.base;
+      leg.hist.push(r);
+      while (t - leg.hist[0].t > this.k.kickWindow) leg.hist.shift();
+      out[s] = r;
+    }
+    out.seen = !!(out.L && out.R);
+    return out;
+  }
+
+  detectKick(side, other, s, t, events) {
+    const k = this.k, leg = this.legs[side];
+    if (leg.pending) {
+      if (t - leg.pending.t < k.settle) return;
+      const { power } = leg.pending; leg.pending = null;
+      // 小腿打橫往內掃 = 迴旋踢，其餘（含膝撞）都算前踢
+      const inward = s ? (side === 'L' ? s.sx : -s.sx) : 0;
+      events.push({ kind: 'kick', side, type: inward > 0.55 && inward > Math.abs(s.sy) ? 'round' : 'front', power, t });
+      return;
+    }
+    if (!s) return;
+    if (!leg.armed && s.rise < k.kickRearm) leg.armed = true;
+    if (!leg.armed || t - this.lastKick < k.kickCooldown) return;
+    const lo = Math.min(...leg.hist.map(h => h.rise));
+    if (s.rise > k.kickRise && s.rise - lo > 0.35 && s.rise - this.legs[other].rise > k.kickLead) {
+      leg.pending = { t, power: clamp(0.75 + (s.rise - lo) * 0.35, 0.8, 1.3) };
+      leg.armed = false;
+      leg.last = this.lastKick = t;
+    }
   }
 
   // 單點過濾：瞬間跳太遠的點先沿用上一個位置，連續三格都在新位置才接受
@@ -167,7 +229,7 @@ export class PoseInterpreter {
     return (this.prev[i] = q);
   }
 
-  calibrate(out, raw, nose, rawSw, hands, t) {
+  calibrate(out, raw, nose, rawSw, hands, t, legs) {
     const bent = raw.L.el < -0.35 && raw.R.el < -0.35;
     if (!hands || !bent || out.hint) {
       if (this.cal.length && t - this.cal[this.cal.length - 1].t > 350) this.cal = [];
@@ -176,7 +238,7 @@ export class PoseInterpreter {
       return;
     }
     this.sw = rawSw;
-    this.cal.push({ t, sw: rawSw, x: nose.x, y: nose.y, L: raw.L.el, R: raw.R.el });
+    this.cal.push({ t, sw: rawSw, x: nose.x, y: nose.y, L: raw.L.el, R: raw.R.el, kL: legs.L?.up, kR: legs.R?.up });
     out.calibration = clamp((t - this.cal[0].t) / 1400, 0, 1);
     if (out.calibration < 1 || this.cal.length < 8) return;
     const med = f => { const a = this.cal.map(f).sort((p, q) => p - q); return a[a.length >> 1]; };
@@ -185,6 +247,9 @@ export class PoseInterpreter {
     for (const s of ['L', 'R']) {
       this.arms[s] = new Arm();
       this.arms[s].base = clamp(med(c => c[s]), -1.15, -0.5);
+      this.legs[s] = new Leg();
+      const knee = this.cal.map(c => c['k' + s]).filter(v => v != null).sort((p, q) => p - q);
+      if (knee.length > 4) this.legs[s].base = clamp(knee[knee.length >> 1], -1.7, -0.9);
     }
     this.calibrated = true;
     out.events.push({ kind: 'calibrated', t });

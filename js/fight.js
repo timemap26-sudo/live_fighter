@@ -36,10 +36,14 @@ const PUNCH = {
   straight: { dmg: 4.2, through: 0.25 },
   hook:     { dmg: 5.2, through: 0.6 },
   upper:    { dmg: 6.4, through: 0.8 },
+  // 踢腿打身體，舉手防守擋不住，還能把蓄力踢斷；代價是慢、耗體力
+  front:    { dmg: 8, through: 0.9, kick: true, cost: 22, stop: 0.6 },
+  round:    { dmg: 9.5, through: 0.7, kick: true, cost: 25, stop: 0.35 },
 };
+export const isKick = type => !!PUNCH[type]?.kick;
 
 export const ROUNDS = 3, ROUND_TIME = 60, REST_TIME = 12;
-const STRIKE = 0.17, RECOVER = 0.5, GRACE = 0.1, TRAVEL = 0.07;
+const STRIKE = 0.17, RECOVER = 0.5, GRACE = 0.1, TRAVEL = 0.07, KICK_TRAVEL = 0.13;
 
 export class Fight {
   constructor(opp, { rng = Math.random, rounds = ROUNDS, roundTime = ROUND_TIME } = {}) {
@@ -63,7 +67,7 @@ export class Fight {
     this.lastPunch = -9;
     this.combo = 0;
     this.lastHit = -9;
-    this.stats = { thrown: 0, landed: 0, blocked: 0, dodged: 0, taken: 0, dealt: 0, bestCombo: 0, counters: 0, downs: 0 };
+    this.stats = { thrown: 0, kicks: 0, landed: 0, blocked: 0, dodged: 0, taken: 0, dealt: 0, bestCombo: 0, counters: 0, downs: 0 };
   }
 
   emit(kind, data = {}) { this.events.push({ kind, ...data }); }
@@ -142,7 +146,7 @@ export class Fight {
 
   finish(result, by) { this.setPhase('over'); this.result = { result, by }; this.emit('over', { result, by }); }
 
-  // ---------- 玩家出拳 ----------
+  // ---------- 玩家出拳、踢腿 ----------
   punch({ side, type, power = 1 }) {
     if (this.phase === 'playerDown') {
       this.getUp--;
@@ -153,11 +157,13 @@ export class Fight {
     const p = this.player;
     const tired = p.stamina < 12;
     const energy = tired ? 0.45 : 1;
-    p.stamina = Math.max(0, p.stamina - 8);
+    const kick = isKick(type);
+    p.stamina = Math.max(0, p.stamina - (PUNCH[type].cost || 8));
     this.stats.thrown++;
+    if (kick) this.stats.kicks++;
     this.lastPunch = this.time;
     this.emit('throw', { side, type, tired });
-    this.queue.push({ at: this.time + TRAVEL, side, type, power: power * energy });
+    this.queue.push({ at: this.time + (kick ? KICK_TRAVEL : TRAVEL), side, type, power: power * energy });
   }
 
   land({ side, type, power }) {
@@ -176,8 +182,12 @@ export class Fight {
     this.stats.dealt += dmg;
     this.emit(covered ? 'oppBlock' : 'hit', { side, type, dmg, stun, combo: this.combo, counter });
 
-    // 快拳蓄力時被打中會中斷；重拳不會，還是得閃
-    if (counter && !covered && !MOVES[this.act.move].heavy && this.rng() < 0.55) this.stopAttack(0.5);
+    // 快拳蓄力時被打中會中斷；重拳只有踢腿有機會踢斷，不然還是得閃
+    const heavy = counter && MOVES[this.act.move].heavy;
+    if (counter && !covered && this.rng() < (heavy ? spec.stop || 0 : spec.kick ? 1 : 0.55)) {
+      this.stopAttack(0.5);
+      if (spec.kick) this.emit('stopped');
+    }
     // 連續挨打就把手舉起來
     if (!stun && !this.act && !this.guarding && this.rng() < this.opp.guard * (0.4 + this.combo * 0.12)) this.raiseGuard();
     if (this.foe.hp <= 0) {

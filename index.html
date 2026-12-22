@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>隔空拳王</title>
-<meta name="description" content="用 iPad 前鏡頭玩的體感拳擊：站在鏡頭前真的出拳、防守、閃躲。">
+<meta name="description" content="用 iPad 前鏡頭玩的體感拳擊：站在鏡頭前真的出拳、踢腿、防守、閃躲。">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0b3f3c">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -30,7 +30,7 @@
 <!-- 主選單 -->
 <main id="menu" class="screen">
   <h1>隔空拳王</h1>
-  <p class="lead">站到 iPad 前面，真的揮拳。鏡頭看得懂你的直拳、勾拳、防守和閃躲。</p>
+  <p class="lead">站到 iPad 前面，真的揮拳踢腿。鏡頭看得懂你的直拳、勾拳、踢腿、防守和閃躲。</p>
   <div id="picker" role="radiogroup" aria-label="選擇對手"></div>
   <p id="blurb"></p>
   <div class="row">
@@ -51,10 +51,11 @@
     <h2>站好位置</h2>
     <ol>
       <li>iPad 立在桌上，大約胸口高度</li>
-      <li>後退 1.5 到 2 公尺，露出頭到腰</li>
+      <li>後退約 2 公尺，露出頭到膝蓋</li>
       <li>雙拳舉到下巴旁，保持不動</li>
     </ol>
-    <p class="note">如果畫面會自己追著你跑，請在控制中心關掉「人物居中」。</p>
+    <p id="legs"></p>
+    <p class="note">踢腿前確認踢不到 iPad 和桌子。如果畫面會自己追著你跑，請在控制中心關掉「人物居中」。</p>
   </div>
   <div class="status">
     <p id="setup-msg" role="status">正在打開鏡頭</p>
@@ -87,6 +88,7 @@
     <div class="pad right">
       <button data-punch="L,hook">左勾拳</button><button data-punch="L,upper">上勾拳</button><button data-punch="R,hook">右勾拳</button>
       <button data-punch="L,straight" class="half">左直拳</button><button data-punch="R,straight" class="half">右直拳</button>
+      <button data-punch="L,front" class="half kick">左踢</button><button data-punch="R,front" class="half kick">右踢</button>
     </div>
   </div>
 </section>

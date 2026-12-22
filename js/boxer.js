@@ -74,6 +74,7 @@ export class Boxer {
     this.t = Math.random() * 10;
     this.kick = V(0, 0, 0); this.kickV = V(0, 0, 0);
     this.headRot = V(0, 0, 0); this.headRotV = V(0, 0, 0);
+    this.push = V(0, 0, 0); this.pushV = V(0, 0, 0); this.fold = 0;   // 被踢：整個人往後滑、身體對折
     this.fall = 0; this.dizzy = 0; this.hurtT = 0; this.flash = 0;
     this.pose = { action: null, guard: false, stunned: false, down: false, cheer: false };
     this.g = { [-1]: V(-0.17, 1.42, 0.36), 1: V(0.17, 1.4, 0.42) };
@@ -184,7 +185,9 @@ export class Boxer {
   hit(side, type, strength) {
     const s = side === 'L' ? 1 : -1;     // 玩家左拳從畫面左邊來，把頭往右推
     const k = 0.7 + strength;
-    if (type === 'hook') { this.kickV.x += s * 3.4 * k; this.headRotV.z -= s * 13 * k; this.headRotV.y += s * 12 * k; }
+    if (type === 'front') { this.pushV.z -= 4.2 * k; this.fold = 1; this.headRotV.x += 9 * k; }
+    else if (type === 'round') { this.pushV.x += s * 3.4 * k; this.pushV.z -= 1.2 * k; this.fold = 0.55; this.headRotV.z += s * 9 * k; }
+    else if (type === 'hook') { this.kickV.x += s * 3.4 * k; this.headRotV.z -= s * 13 * k; this.headRotV.y += s * 12 * k; }
     else if (type === 'upper') { this.kickV.y += 2.4 * k; this.headRotV.x -= 17 * k; this.kickV.z -= 1.3 * k; }
     else { this.kickV.z -= 3 * k; this.headRotV.x -= 9 * k; this.headRotV.y += s * 5 * k; }
     this.hurtT = 0.28; this.flash = 1;
@@ -195,9 +198,10 @@ export class Boxer {
     this.t += dt;
     const p = this.pose, a = p.action, t = this.t;
     // 彈簧
-    for (const [x, v, k, c] of [[this.kick, this.kickV, 170, 17], [this.headRot, this.headRotV, 150, 13]]) {
+    for (const [x, v, k, c] of [[this.kick, this.kickV, 170, 17], [this.headRot, this.headRotV, 150, 13], [this.push, this.pushV, 60, 9]]) {
       v.addScaledVector(x, -k * dt).multiplyScalar(Math.exp(-c * dt)); x.addScaledVector(v, dt);
     }
+    this.fold = Math.max(0, this.fold - dt * 2.6);
     this.hurtT -= dt; this.flash = Math.max(0, this.flash - dt * 7);
     this.dizzy = damp(this.dizzy, p.stunned ? 1 : 0, 9, dt);
     this.fall = p.down ? Math.min(1, this.fall + dt * 1.9) : Math.max(0, this.fall - dt * 1.1);
@@ -232,7 +236,7 @@ export class Boxer {
     // 身體
     const wob = this.dizzy;
     this.body.rotation.y = damp(this.body.rotation.y, twist, 16, dt);
-    this.body.rotation.x = damp(this.body.rotation.x, lean + (p.stunned ? 0.12 : 0), 14, dt);
+    this.body.rotation.x = damp(this.body.rotation.x, lean + this.fold * 0.55 + (p.stunned ? 0.12 : 0), 14, dt);
     this.body.position.set(sway + this.kick.x * 0.35 + Math.sin(t * 4) * 0.06 * wob, bob - crouch, this.kick.z * 0.4);
     const h = this.head;
     h.position.set(this.kick.x, 1.67 + this.kick.y - crouch * 0.3, this.kick.z + (p.guard ? -0.03 : 0.02));
@@ -276,6 +280,7 @@ export class Boxer {
     // 倒地
     const f = this.fall * this.fall * (3 - 2 * this.fall);
     this.root.rotation.x = -f * 1.45;
+    this.root.position.x = this.push.x; this.root.position.z = this.push.z;
     this.root.position.y = Math.sin(f * Math.PI) * 0.12 + f * 0.17;
   }
 }

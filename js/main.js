@@ -1,13 +1,13 @@
 import { Tracker } from './tracker.js';
 import { PoseInterpreter } from './gestures.js';
-import { Fight, OPPONENTS, REST_TIME } from './fight.js';
+import { Fight, OPPONENTS, REST_TIME, isKick } from './fight.js';
 import { Drill } from './drill.js';
 import { Arena } from './scene.js';
 import { Sound } from './audio.js';
 
 const $ = id => document.getElementById(id);
 const body = document.body;
-const PRACTICE_KEYS = { KeyF: ['L', 'straight'], KeyJ: ['R', 'straight'], KeyD: ['L', 'hook'], KeyK: ['R', 'hook'], KeyS: ['L', 'upper'], KeyL: ['R', 'upper'] };
+const PRACTICE_KEYS = { KeyF: ['L', 'straight'], KeyJ: ['R', 'straight'], KeyD: ['L', 'hook'], KeyK: ['R', 'hook'], KeyS: ['L', 'upper'], KeyL: ['R', 'upper'], KeyV: ['L', 'front'], KeyN: ['R', 'front'] };
 const HOLD_KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowDown: 'down', Space: 'guard' };
 
 const store = {
@@ -54,7 +54,7 @@ function toMenu() {
   game = null; paused = false; countdown = null;
   tracker.closeCamera();
   releaseWake();
-  body.classList.remove('camera', 'live', 'touch', 'drill');
+  body.classList.remove('camera', 'live', 'seen', 'touch', 'drill');
   arena.setOpponent(OPPONENTS[picked]);
   arena.playerDown = false;
   arena.input = { lean: 0, duck: 0, guard: false, hands: null };
@@ -85,7 +85,7 @@ async function begin(mode, src) {
   }
 }
 
-function setupMsg(text, p) { $('setup-msg').textContent = text; $('setup-bar').style.width = p * 100 + '%'; }
+function setupMsg(text, p) { $('setup-msg').textContent = text; $('setup-bar').style.width = Math.min(1, p) * 100 + '%'; }
 
 function cameraProblem(e) {
   const [t, m] = {
@@ -101,6 +101,9 @@ function cameraProblem(e) {
 function setupGuide(o) {
   if (o.events.some(e => e.kind === 'calibrated')) { sound.good(); return launch(); }
   const msg = { none: '讓鏡頭看到你的上半身', far: '太遠了，往前一步', near: '太近了，往後退', high: '頭快出鏡了，後退一點' }[o.hint];
+  body.classList.toggle('seen', o.tracked);      // 看到人就收起說明，別擋住畫面
+  $('legs').textContent = o.tracked ? (o.legs ? '看得到膝蓋，可以踢腿' : '還看不到膝蓋，再後退才能踢腿') : '';
+  $('legs').classList.toggle('ok', o.legs);
   setupMsg(msg || (o.calibration > 0 ? '很好，保持不動' : '雙拳舉到下巴旁邊'), o.calibration);
 }
 
@@ -147,7 +150,7 @@ function results(e) {
   const how = { ko: win ? '擊倒獲勝' : '沒能在十秒內站起來', tko: '被擊倒三次，裁判終止比賽', points: win ? '打滿三回合，判定獲勝' : '打滿三回合，判定落敗' }[e.by];
   panel({
     title: win ? '你贏了' : '再練練', text: `對上${opp.name}：${how}。`,
-    stats: [['出拳', s.thrown], ['命中', s.thrown ? Math.round(s.landed / s.thrown * 100) + '%' : '0%'], ['最長連擊', s.bestCombo], ['閃過', s.dodged], ['擋下', s.blocked], ['擊倒對手', s.downs]],
+    stats: [['出拳', s.thrown - s.kicks], ['踢腿', s.kicks], ['命中', s.thrown ? Math.round(s.landed / s.thrown * 100) + '%' : '0%'], ['最長連擊', s.bestCombo], ['閃過', s.dodged], ['擋下', s.blocked]],
     main: next ? ['挑戰下一位', () => { picked++; store.set('picked', picked); launch(); }] : ['再打一場', launch],
     alt: ['回選單', toMenu], raise: true,
   });
@@ -168,7 +171,7 @@ const CUES = {
 
 function drawLesson() {
   const s = game.step; if (!s) return;
-  $('lesson-title').textContent = s.title; $('lesson-text').textContent = s.text;
+  lessonLegs = null; $('lesson-title').textContent = s.title; $('lesson-text').textContent = s.text;
   $('pips').innerHTML = Array.from({ length: s.need }, (_, i) => `<i class="${i < game.done ? 'on' : ''}"></i>`).join('');
 }
 
@@ -178,11 +181,12 @@ function onEvent(e) {
     case 'throw': sound.whoosh(); arena.throwPunch(e.side, e.type); if (e.tired) note('體力不足，先防守'); break;
     case 'air': arena.throwPunch(e.side, e.type); break;
     case 'hit':
-      sound.hit(e.stun || e.counter || e.type === 'upper'); arena.onHit(e);
+      if (isKick(e.type)) sound.kick(); else sound.hit(e.stun || e.counter || e.type === 'upper'); arena.onHit(e);
       if (e.combo > 1) { $('combo').firstElementChild.textContent = e.combo; $('combo').classList.add('on'); }
       if (e.counter) note('迎擊', 0.6);
       break;
-    case 'oppBlock': sound.block(); arena.onOppBlock(e); if (e.type === 'straight') note('被防住了，改用勾拳', 0.8); break;
+    case 'stopped': note('打斷他的攻擊', 0.9); break;
+    case 'oppBlock': sound.block(); arena.onOppBlock(e); if (e.type === 'straight') note('被防住了，用勾拳或出腿', 0.8); break;
     case 'windup': {
       const [t, path] = CUES[e.answer], c = $('cue');
       c.hidden = false; c.className = e.answer; $('cue-text').textContent = t; $('cue-path').setAttribute('d', path);
@@ -207,11 +211,17 @@ function onEvent(e) {
     case 'step': drawLesson(); break;
     case 'drillOver':
       sound.win();
-      panel({ title: '暖身完成', text: '七個動作都練過了，上場試試看。', main: ['開打', () => { want = 'fight'; launch(); }], alt: ['回選單', toMenu], raise: true });
+      panel({ title: '暖身完成', text: '八個動作都練過了，上場試試看。', main: ['開打', () => { want = 'fight'; launch(); }], alt: ['回選單', toMenu], raise: true });
   }
 }
 
+let lessonLegs = null;
 function drawHud() {
+  // 練踢腿時如果膝蓋沒入鏡，直接說該怎麼做
+  if (game instanceof Drill && game.step?.id === 'kick' && source === 'camera' && last && last.legs !== lessonLegs) {
+    lessonLegs = last.legs;
+    $('lesson-text').textContent = last.legs ? game.step.text : '鏡頭看不到你的膝蓋，再後退一步。';
+  }
   if (game instanceof Fight) {
     const { player: p, foe: f } = game;
     $('hp-me').style.width = p.hp / p.max * 100 + '%'; $('hp-foe').style.width = f.hp / f.max * 100 + '%';
@@ -229,7 +239,7 @@ function drawHud() {
 
 function restPanel() {
   const s = game.stats;
-  panel({ title: '休息', text: '', stats: [['出拳', s.thrown], ['最長連擊', s.bestCombo], ['閃過', s.dodged]], main: [`直接開始第 ${game.round + 1} 回合`, () => { game.nextRound(); show('hud'); }], alt: ['離開', toMenu], raise: true });
+  panel({ title: '休息', text: '', stats: [['出拳', s.thrown - s.kicks], ['踢腿', s.kicks], ['最長連擊', s.bestCombo], ['閃過', s.dodged]], main: [`直接開始第 ${game.round + 1} 回合`, () => { game.nextRound(); show('hud'); }], alt: ['離開', toMenu], raise: true });
 }
 
 // ---------- 輸入 ----------
@@ -239,8 +249,8 @@ function readCamera(now) {
   body.style.setProperty('--ar', tracker.aspect.toFixed(3));
   drawSkeleton(tracker.landmarks, o);
   if (screen === 'setup' && body.classList.contains('live')) return setupGuide(o);
-  if (screen === 'hud' && !paused && !countdown) for (const e of o.events) if (e.kind === 'punch') game.punch(e);
-  if (screen === 'hud' && countdown) for (const e of o.events) if (e.kind === 'punch') arena.throwPunch(e.side, e.type);
+  if (screen === 'hud' && !paused && !countdown) for (const e of o.events) if (e.kind === 'punch' || e.kind === 'kick') game.punch(e);
+  if (screen === 'hud' && countdown) for (const e of o.events) if (e.kind === 'punch' || e.kind === 'kick') arena.throwPunch(e.side, e.type);
 }
 
 function applyInput() {
@@ -253,7 +263,7 @@ function applyInput() {
   }
 }
 
-const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24]];
+const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
 function drawSkeleton(lm, o) {
   const c = $('skeleton'), v = $('video'), W = v.videoWidth, H = v.videoHeight;
   if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
@@ -261,14 +271,14 @@ function drawSkeleton(lm, o) {
   if (!lm) return;
   const ok = i => (lm[i].visibility ?? 1) > 0.4, u = H / 100;
   g.lineCap = 'round';
-  for (const [w, col] of [[4.6 * u, '#1b1512'], [2.4 * u, '#fff1d0']]) {
+  for (const [w, col] of [[3.6 * u, '#1b1512'], [1.9 * u, '#fff1d0']]) {
     g.lineWidth = w; g.strokeStyle = col; g.beginPath();
     for (const [a, b] of BONES) if (ok(a) && ok(b)) { g.moveTo(lm[a].x * W, lm[a].y * H); g.lineTo(lm[b].x * W, lm[b].y * H); }
     g.stroke();
   }
   for (const i of [15, 16]) {
     if (!ok(i)) continue;
-    g.beginPath(); g.arc(lm[i].x * W, lm[i].y * H, 5.5 * u, 0, 7); g.fillStyle = o.guard ? '#ffc21a' : '#e5341d'; g.fill(); g.lineWidth = 1.4 * u; g.strokeStyle = '#1b1512'; g.stroke();
+    g.beginPath(); g.arc(lm[i].x * W, lm[i].y * H, 4.2 * u, 0, 7); g.fillStyle = o.guard ? '#ffc21a' : '#e5341d'; g.fill(); g.lineWidth = 1.4 * u; g.strokeStyle = '#1b1512'; g.stroke();
   }
 }
 

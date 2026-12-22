@@ -51,6 +51,7 @@ export class Sound {
     this.noise(0.07, strong ? 0.75 : 0.5, 1900, 0.7);
     if (strong) this.noise(0.22, 0.4, 420, 0.8, 'lowpass', 120);
   }
+  kick() { this.tone(120, 34, 0.34, 1); this.noise(0.1, 0.7, 1200, 0.6); this.noise(0.28, 0.5, 300, 0.8, 'lowpass', 80); }
   block() { this.tone(135, 70, 0.1, 0.45, 'triangle'); this.noise(0.05, 0.28, 800); }
   hurt() { this.tone(105, 36, 0.32, 1); this.noise(0.13, 0.65, 900, 0.6, 'lowpass', 200); }
   warn(heavy) { heavy ? (this.tone(330, 660, 0.2, 0.22, 'square'), this.tone(330, 660, 0.2, 0.18, 'square', 0.13)) : this.tone(620, 760, 0.09, 0.16, 'triangle'); }

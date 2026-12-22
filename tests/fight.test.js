@@ -78,15 +78,26 @@ test('難度：會防守閃躲的人能打贏冠軍，站著亂揮不行', () =>
   assert.ok(play(0.6, true) > 0.8); assert.ok(play(0, false) < 0.2);
 });
 
-test('教學：七步都能完成，也都能跳過', () => {
+test('教學：每一步都能完成，也都能跳過', () => {
   const d = new Drill();
   const did = [];
   for (let t = 0; t < 120 && d.phase !== 'over'; t += 1 / 60) {
     const s = d.step;
     d.input = { guard: s.id === 'guard', dodge: { side: 'left', duck: 'down' }[s.id] || '' };
-    if (Math.round(t * 60) % 30 === 0 && s.test) d.punch({ side: s.id === 'cross' ? 'R' : 'L', type: s.id === 'upper' ? 'upper' : s.id === 'hook' ? 'hook' : 'straight' });
+    if (Math.round(t * 60) % 30 === 0 && s.test) d.punch({ side: s.id === 'cross' ? 'R' : 'L', type: s.id === 'kick' ? 'front' : s.id === 'upper' ? 'upper' : s.id === 'hook' ? 'hook' : 'straight' });
     d.update(1 / 60); did.push(...d.drain().filter(e => e.kind === 'stepDone'));
   }
   assert.equal(d.phase, 'over'); assert.equal(did.length, STEPS.length);
   const e = new Drill(); STEPS.forEach(() => e.skip()); assert.equal(e.phase, 'over');
+});
+
+test('踢腿：舉手防守擋不住、能踢斷重拳蓄力、比出拳耗體力', () => {
+  const g = make('jab'); g.nextAt = 99; g.guarding = true; g.guardUntil = 99;
+  g.punch({ side: 'L', type: 'front' }); assert.ok(run(g, 0.3).find(e => e.kind === 'oppBlock').dmg > 6);
+  const f = new Fight({ ...OPPONENTS[0], moves: { cross: 1 } }, { rng: () => 0.3 }); f.start();
+  until(f, 'windup'); f.punch({ side: 'L', type: 'front' });
+  assert.ok(kinds(run(f, 0.3)).includes('stopped')); assert.equal(f.act, null);
+  assert.equal(f.stats.kicks, 1);
+  const a = make('jab'), b = make('jab'); a.punch({ side: 'L', type: 'front' }); b.punch({ side: 'L', type: 'straight' });
+  assert.ok(a.player.stamina < b.player.stamina - 10);
 });

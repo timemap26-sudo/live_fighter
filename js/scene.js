@@ -1,7 +1,7 @@
 // 第一人稱擂台：場景、對手、玩家的手套、打擊特效。
 import * as THREE from '../vendor/three/three.module.js';
 import { Boxer, makeGlove, outlined, toon, damp, starShape } from './boxer.js';
-import { MOVES } from './fight.js';
+import { MOVES, isKick } from './fight.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const EYE = V(0, 1.6, 1.42);
@@ -24,7 +24,7 @@ export class Arena {
     this.orbit = 1;                 // 1 = 選單的繞場鏡頭，0 = 第一人稱
     this.menu = true;
     this.excite = 0;
-    this.buildRing(); this.buildCrowd(); this.buildGloves(); this.buildFx();
+    this.buildRing(); this.buildCrowd(); this.buildGloves(); this.buildLegs(); this.buildFx();
     this.resize();
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
   }
@@ -143,6 +143,45 @@ export class Arena {
     }
   }
 
+  // 第一人稱的腿：大腿和小腿一直線從畫面下方伸出去
+  buildLegs() {
+    this.kicks = {};
+    for (const [side, s] of [['L', -1], ['R', 1]]) {
+      const h = new THREE.Group();
+      const shin = outlined(new THREE.CylinderGeometry(0.055, 0.075, 0.6, 18).rotateX(-Math.PI / 2), toon(0xe9b48c)); shin.position.z = 0.42;
+      const shorts = outlined(new THREE.CylinderGeometry(0.1, 0.135, 0.42, 20).rotateX(-Math.PI / 2), toon(RED)); shorts.position.z = 0.86;
+      const hem = outlined(new THREE.CylinderGeometry(0.104, 0.104, 0.05, 20).rotateX(-Math.PI / 2), toon(CREAM)); hem.position.z = 0.66;
+      // 腳掌朝前，腳趾朝上
+      const boot = new THREE.Group();
+      const foot = outlined(new THREE.SphereGeometry(0.1, 24, 18).scale(0.72, 1.5, 0.62), toon(CREAM)); foot.position.y = 0.05;
+      const cuff = outlined(new THREE.CylinderGeometry(0.074, 0.074, 0.2, 18).rotateX(-Math.PI / 2), toon(CREAM)); cuff.position.z = 0.1;
+      const lace = outlined(new THREE.TorusGeometry(0.074, 0.014, 8, 22), toon(RED)); lace.position.z = 0.17;
+      boot.add(foot, cuff, lace); h.add(boot, shin, shorts, hem);
+      h.visible = false; this.cam.add(h);
+      this.kicks[side] = { h, s, t: 9, type: 'front' };
+    }
+  }
+
+  updateLegs(dt) {
+    const b = this.boxer; if (!b) return;
+    const aim = this.cam.worldToLocal(this.bellyPos()); aim.z += 0.2;
+    for (const side of ['L', 'R']) {
+      const k = this.kicks[side]; k.t += dt;
+      k.h.visible = k.t < 0.52 && this.orbit < 0.3;
+      if (!k.h.visible) continue;
+      const q = k.t < 0.13 ? 1 - (1 - k.t / 0.13) ** 2 : k.t < 0.24 ? 1 : Math.max(0, 1 - ((k.t - 0.24) / 0.28) ** 1.6);
+      const round = k.type === 'round';
+      const from = V(k.s * (round ? 1.05 : 0.22), round ? -0.75 : -1.05, round ? -0.75 : -0.15);
+      k.h.position.lerpVectors(from, aim, q);
+      const root = V(k.s * (round ? 0.75 : 0.16), -0.95, 0.1);      // 髖部在畫面外
+      const dir = root.sub(k.h.position).normalize();
+      k.h.quaternion.setFromUnitVectors(V(0, 0, 1), dir);
+      if (round) k.h.rotateZ(k.s * 1.2);
+    }
+  }
+
+  bellyPos() { return this.boxer.body.localToWorld(V(0, 1.1, 0.12)); }
+
   buildFx() {
     this.fx = [];
     // 汗珠
@@ -191,9 +230,13 @@ export class Arena {
 
   headPos() { return this.boxer.head.getWorldPosition(V(0, 0, 0)); }
 
-  throwPunch(side, type) { const g = this.gloves[side]; g.t = 0; g.type = type; }
+  throwPunch(side, type) {
+    if (isKick(type)) { Object.assign(this.kicks[side], { t: 0, type }); return; }
+    const g = this.gloves[side]; g.t = 0; g.type = type;
+  }
 
   onHit(e) {
+    if (isKick(e.type)) return this.onKick(e);
     const p = this.headPos(); p.z += 0.2;
     const strong = e.stun || e.counter || e.type === 'upper';
     this.boxer.hit(e.side, e.type, Math.min(1, e.dmg / 12));
@@ -203,9 +246,18 @@ export class Arena {
     this.shake = Math.max(this.shake, strong ? 0.5 : 0.25); this.freeze = strong ? 0.075 : 0.04;
     this.excite = Math.min(1.4, this.excite + (strong ? 0.35 : 0.12));
   }
+  onKick(e) {
+    const p = this.bellyPos(); p.z += 0.22; p.y += 0.12;
+    this.boxer.hit(e.side, e.type, Math.min(1, e.dmg / 12));
+    const tag = p.clone(); tag.x += e.side === 'L' ? 0.27 : -0.27; tag.y += 0.2;      // 別蓋住腳
+    this.burst('踢', tag, 0.46, '#ffc21a');
+    this.spray(p, { x: e.side === 'L' ? 1 : -1, y: 0.4, z: -0.6 }, 16);
+    this.shake = Math.max(this.shake, 0.6); this.freeze = 0.085;
+    this.excite = Math.min(1.4, this.excite + 0.35);
+  }
   onOppBlock(e) {
     this.boxer.block();
-    const p = this.headPos(); p.z += 0.32; p.x += e.side === 'L' ? -0.12 : 0.12;
+    const p = isKick(e.type) ? this.bellyPos() : this.headPos(); p.z += 0.32; p.x += e.side === 'L' ? -0.12 : 0.12;
     this.burst('防', p, 0.27, '#1f8a7a'); this.shake = Math.max(this.shake, 0.1);
   }
   onHurt(e, blocked) {
@@ -248,6 +300,7 @@ export class Arena {
       b.update(dt, EYE);
     }
     this.updateGloves(dt);
+    this.updateLegs(dt);
     this.lanterns.forEach(l => (l.rotation.z = Math.sin(this.t * 0.9 + l.userData.p) * 0.05));
     this.updateCrowd();
     this.updateFx(dt);

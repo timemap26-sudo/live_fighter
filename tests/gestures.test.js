@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { PoseInterpreter } from '../js/gestures.js';
 
 // 合成骨架：以肩寬為單位描述姿勢，再換算成 MediaPipe 的 0..1 座標（未鏡像）
-const SW = 0.2, ASPECT = 4 / 3;
-const GUARD = { x: 0, y: 0, L: { el: [0.75, 0.78], wr: [0.28, 0.1] }, R: { el: [0.75, 0.78], wr: [0.28, 0.1] } };
-function body(p) {
+const SW = 0.13, ASPECT = 4 / 3;
+const GUARD = { x: 0, y: 0, L: { el: [0.75, 0.78], wr: [0.28, 0.1] }, R: { el: [0.75, 0.78], wr: [0.28, 0.1] },
+  legL: { knee: [0.32, 2.85], ankle: [0.35, 4] }, legR: { knee: [0.32, 2.85], ankle: [0.35, 4] } };
+function body(p, seeLegs = true) {
   const lm = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 1 }));
-  const put = (i, x, y) => { lm[i] = { x: 0.5 - x * SW, y: 0.45 + y * SW * ASPECT, visibility: 1 }; };
+  const put = (i, x, y) => { lm[i] = { x: 0.5 - x * SW, y: 0.25 + y * SW * ASPECT, visibility: 1 }; };
   // x 為玩家視角（正 = 玩家右側）；肘腕以「往外側」為正
   put(0, p.x, -0.75 + p.y);
   put(11, -0.5 + p.x * 0.6, p.y); put(12, 0.5 + p.x * 0.6, p.y);
@@ -15,18 +16,25 @@ function body(p) {
     put(el, p.x * 0.6 + k * p[s].el[0], p.y + p[s].el[1]);
     put(wr, p.x * 0.6 + k * p[s].wr[0], p.y + p[s].wr[1]);
   }
+  for (const [s, k, hip, knee, ankle] of [['legL', -1, 23, 25, 27], ['legR', 1, 24, 26, 28]]) {
+    put(hip, p.x * 0.3 + k * 0.3, 1.6 + p.y);
+    put(knee, p.x * 0.3 + k * p[s].knee[0], p[s].knee[1]); put(ankle, p.x * 0.3 + k * p[s].ankle[0], p[s].ankle[1]);
+    if (!seeLegs) for (const i of [knee, ankle]) lm[i].visibility = 0.1;
+    else for (const i of [knee, ankle]) lm[i].y = Math.min(lm[i].y, 1.01);
+  }
   return lm;
 }
 const mix = (a, b, t) => Array.isArray(a) ? a.map((v, i) => mix(v, b[i], t)) : typeof a === 'object'
   ? Object.fromEntries(Object.keys(a).map(k => [k, mix(a[k], b[k], t)])) : a + (b - a) * t;
 
 class Player {
-  constructor(fps = 30) { this.p = new PoseInterpreter(); this.dt = 1000 / fps; this.t = 0; this.pose = GUARD; this.events = []; this.last = null; }
-  step(pose) { this.t += this.dt; this.last = this.p.update(body(pose), ASPECT, this.t); this.events.push(...this.last.events); }
+  constructor(fps = 30, legs = true) { this.legs = legs; this.p = new PoseInterpreter(); this.dt = 1000 / fps; this.t = 0; this.pose = GUARD; this.events = []; this.last = null; }
+  step(pose) { this.t += this.dt; this.last = this.p.update(body(pose, this.legs), ASPECT, this.t); this.events.push(...this.last.events); }
   hold(ms) { for (let e = this.t + ms; this.t < e;) this.step(this.pose); return this; }
   to(pose, ms) { const a = this.pose, n = Math.max(1, Math.round(ms / this.dt)); for (let i = 1; i <= n; i++) this.step(mix(a, pose, i / n)); this.pose = pose; return this; }
   ready() { this.hold(2000); assert.ok(this.p.calibrated); this.events = []; return this; }
   punches() { return this.events.filter(e => e.kind === 'punch').map(e => e.side + ':' + e.type); }
+  kicks() { return this.events.filter(e => e.kind === 'kick').map(e => e.side + ':' + e.type); }
   dodges() { return this.events.filter(e => e.kind === 'dodge').map(e => e.dir); }
 }
 const arm = (s, a) => ({ ...GUARD, [s]: a });
@@ -106,4 +114,39 @@ test('沒看到人、離開畫面時不會出錯', () => {
   assert.equal(p.update([], ASPECT, 30).hint, 'none');
   const hidden = body(GUARD).map(l => ({ ...l, visibility: 0.1 }));
   assert.equal(p.update(hidden, ASPECT, 60).tracked, false);
+});
+
+const FRONT = { knee: [0.3, 1.5], ankle: [0.3, 2.0] };       // 腿朝鏡頭，投影縮短
+const ROUND = { knee: [0.6, 1.6], ankle: [-0.4, 1.5] };      // 小腿打橫、往內掃
+
+for (const fps of [15, 30, 60]) {
+  test(`踢腿：左右腳與踢法都正確，不會同時算成出拳或閃躲 (${fps}fps)`, () => {
+    for (const s of ['L', 'R']) for (const [leg, type] of [[FRONT, 'front'], [ROUND, 'round']]) {
+      const p = new Player(fps).ready().to({ ...GUARD, x: 0.5, ['leg' + s]: leg }, 180).hold(100).to(GUARD, 220).hold(500);
+      assert.deepEqual(p.kicks(), [s + ':' + type]); assert.deepEqual(p.punches(), []); assert.deepEqual(p.dodges(), []);
+    }
+  });
+}
+
+test('蹲下、小碎步都不是踢腿', () => {
+  const p = new Player().ready().to({ ...GUARD, y: 0.7 }, 200).hold(300).to(GUARD, 200).hold(300);
+  assert.deepEqual(p.kicks(), []); assert.deepEqual(p.dodges(), ['down']);
+  const step = { knee: [0.32, 2.5], ankle: [0.35, 3.6] };
+  const w = new Player().ready();
+  for (let i = 0; i < 5; i++) w.to({ ...GUARD, legL: step }, 150).to({ ...GUARD, legR: step }, 200);
+  assert.deepEqual(w.kicks(), []);
+});
+
+test('腿一直抬著只算一次，放下再踢才算下一次', () => {
+  const p = new Player().ready().to({ ...GUARD, legL: FRONT }, 150).hold(1500);
+  assert.equal(p.kicks().length, 1);
+  p.to(GUARD, 200).hold(400).to({ ...GUARD, legL: FRONT }, 150).hold(200);
+  assert.equal(p.kicks().length, 2);
+});
+
+test('膝蓋沒入鏡：不判斷踢腿，出拳照常', () => {
+  const p = new Player(30, false).ready();
+  assert.equal(p.last.legs, false);
+  p.to({ ...GUARD, legL: FRONT }, 150).hold(100).to(GUARD, 200).hold(400).to(arm('L', STRAIGHT), 120).hold(70).to(GUARD, 150);
+  assert.deepEqual(p.kicks(), []); assert.deepEqual(p.punches(), ['L:straight']);
 });

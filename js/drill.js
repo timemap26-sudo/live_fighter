@@ -1,9 +1,14 @@
 // 暖身教學：一步一步確認鏡頭認得你的每個動作。介面與 Fight 相同（phase / act / events）。
+import { isKick as kicked } from './fight.js';
+
+const isKick = e => kicked(e.type);
+const fist = e => e.type === 'straight' || e.type === 'hook';
 export const STEPS = [
-  { id: 'jab', title: '左直拳', text: '左拳往螢幕直直打出去，再收回下巴旁。', need: 3, test: e => e.kind === 'punch' && e.side === 'L' && e.type !== 'upper' },
-  { id: 'cross', title: '右直拳', text: '換右拳，轉腰打出去。手肘要抬起來。', need: 3, test: e => e.kind === 'punch' && e.side === 'R' && e.type !== 'upper' },
-  { id: 'hook', title: '勾拳', text: '手肘抬平，拳頭從外側往內橫掃。左右手都可以。', need: 2, test: e => e.kind === 'punch' && e.type !== 'upper' },
-  { id: 'upper', title: '上勾拳', text: '拳頭先沉到肚子前，再往上衝。', need: 2, test: e => e.kind === 'punch' && e.type === 'upper' },
+  { id: 'jab', title: '左直拳', text: '左拳往螢幕直直打出去，再收回下巴旁。', need: 3, test: e => e.side === 'L' && fist(e) },
+  { id: 'cross', title: '右直拳', text: '換右拳，轉腰打出去。手肘要抬起來。', need: 3, test: e => e.side === 'R' && fist(e) },
+  { id: 'hook', title: '勾拳', text: '手肘抬平，拳頭從外側往內橫掃。左右手都可以。', need: 2, test: fist },
+  { id: 'upper', title: '上勾拳', text: '拳頭先沉到肚子前，再往上衝。', need: 2, test: e => e.type === 'upper' },
+  { id: 'kick', title: '腿擊', text: '站穩，膝蓋抬高往螢幕踢出去。左右腳都可以。', need: 2, test: isKick },
   { id: 'guard', title: '防守', text: '黃色提示的快拳：雙拳貼住臉頰擋下來。', need: 2, attack: 'jab', ok: s => s.guard },
   { id: 'side', title: '側閃', text: '紅色左右箭頭的重拳：上半身往左或往右倒。', need: 2, attack: 'cross', ok: s => s.side },
   { id: 'duck', title: '蹲下', text: '紅色向下箭頭的勾拳：彎膝蓋把頭壓低。', need: 2, attack: 'hook', ok: s => s.duck },
@@ -25,7 +30,7 @@ export class Drill {
   punch(e) {
     this.emit('throw', e);
     this.emit('hit', { ...e, dmg: 4, combo: 0 });
-    if (this.pause <= 0 && this.step?.test?.({ kind: 'punch', ...e })) this.credit();
+    if (this.pause <= 0 && this.step?.test?.(e)) this.credit();
   }
 
   credit() {
