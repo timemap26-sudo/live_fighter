@@ -21,10 +21,10 @@ test('打飛：加分、加時、會離場；連續打飛倍率上升', () => {
   const [g, p] = scene(); p.hp = 1; const before = g.clock;
   g.punch({ side: 'R', type: 'front' });
   const ko = run(g, 0.3).find(e => e.kind === 'ko');
-  assert.equal(ko.pts, 100); assert.equal(p.state, 'fly'); assert.ok(g.clock > before + 2);
+  assert.equal(ko.pts, 200); assert.equal(p.state, 'fly'); assert.ok(g.clock > before + 2);
   const [, q] = scene(); q.id = 2; q.hp = 1; q.x = g.x; q.z = g.z - 1.8; g.yaw = 0; g.peds.push(q);
   g.punch({ side: 'L', type: 'hook' });
-  assert.equal(run(g, 0.3).find(e => e.kind === 'ko').pts, 200);
+  assert.equal(run(g, 0.3).find(e => e.kind === 'ko').pts, 400);
   run(g, 3); assert.ok(!g.peds.includes(p));
 });
 
@@ -32,6 +32,21 @@ test('傾斜轉彎的方向正確，踏步走比較快', () => {
   for (const [lean, sign] of [[1, -1], [-1, 1]]) { const [g] = scene(); g.peds = []; g.input.lean = lean; run(g, 0.5); assert.equal(Math.sign(g.yaw), sign); }
   const go = steps => { const [g] = scene(); g.peds = []; run(g, 2, g => steps && g.step()); return g.walked; };
   assert.ok(go(true) > go(false) * 1.4);
+});
+
+test('轉彎平穩：不超速、不瞬間起轉，免得頭暈', () => {
+  const g = new StreetGame(); g.start(); let yaw = g.yaw, rate = 0, lean = 0;
+  for (let i = 0; i < 60 * 40; i++) {
+    if (i % 60 === 0) lean = [-1.7, 0, 1.7][Math.floor(Math.random() * 3)];
+    if (i % 40 === 0) g.punch({ side: 'L', type: 'hook' });
+    g.input.lean = lean; g.update(1 / 60);
+    const d = Math.atan2(Math.sin(g.yaw - yaw), Math.cos(g.yaw - yaw)) * 60; yaw = g.yaw;
+    assert.ok(Math.abs(d) < 0.87, `轉速 ${d}`); assert.ok(Math.abs(d - rate) < 0.12, `急轉 ${d - rate}`); rate = d;
+  }
+});
+
+test('傾斜時可以繞過擋路的人', () => {
+  const [g] = scene('office', 1.4); g.input.lean = 1.2; run(g, 4); assert.ok(g.walked > 2);
 });
 
 test('怎麼亂走都不會穿進店面', () => {
@@ -50,6 +65,21 @@ test('生氣的路人會還手：被打扣時間，閃過或擋下不扣，閃�
   assert.ok(fight('auntie', { guard: true })[2].some(e => e.kind === 'blocked'));
   const [g, p, ev] = fight('uncle', { dodge: 'left' });
   assert.ok(ev.some(e => e.kind === 'dodged')); assert.ok(p.dazed > g.time);
+});
+
+test('路人耐打：上班族要四拳或兩腳，中間不會跑掉', () => {
+  for (const [type, need] of [['straight', 4], ['front', 2]]) {
+    const [g, p] = scene(); g.rng = () => 0.9; let n = 0;
+    while (p.state !== 'fly' && n < 20) { g.punch({ side: 'L', type }); n++; run(g, 0.7); }
+    assert.equal(n, need, type);
+  }
+});
+
+test('路人會踢人：閃開沒事，抬腳時可以踢回去打斷', () => {
+  const kicker = () => { const [g, p] = scene('hipster', 1.7, 'angry'); p.mad = true; g.nextAttack = 0; return [g, p]; };
+  const [a] = kicker(); assert.ok(run(a, 1.6).some(e => e.kind === 'hurt' && e.move === 'kick'));
+  const [b] = kicker(); assert.ok(run(b, 1.6, g => { g.input.dodge = 'right'; }).some(e => e.kind === 'dodged'));
+  const [c] = kicker(); run(c, 0.4); assert.equal(c.act.move, 'kick'); c.punch({ side: 'L', type: 'front' }); run(c, 0.25); assert.equal(c.act, null);
 });
 
 test('膽小的旁人看到會逃', () => {

@@ -188,6 +188,10 @@ export class Street {
     p.stars.position.y = 0.98; tilt.add(p.stars);
     // 要出手時頭上冒驚嘆號
     p.mark = new THREE.Mesh(this.markGeo ||= new Merger().box(0.1, 0.26, 0.06, RED, [0, 0.17, 0]).ball(0.06, RED, [0, -0.06, 0]).build(), this.flat); p.mark.position.y = 2.12; root.add(p.mark);
+    // 血條：打過才出現
+    const bar = (w, h, c, z) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: c, fog: false })); m.position.z = z; return m; };
+    p.bar = new THREE.Group(); p.fill = bar(0.38, 0.035, GOLD, 0.01); p.fill.geometry.translate(0.19, 0, 0); p.fill.position.x = -0.19;
+    p.bar.add(bar(0.41, 0.065, INK, 0), p.fill); p.bar.position.y = 1.95; root.add(p.bar);
     return p;
   }
 
@@ -216,7 +220,7 @@ export class Street {
       let m = this.peds.get(p.id);
       if (!m) {
         m = this.pool[p.type.id]?.pop() || this.makePed(p.type.id);
-        m.tilt.rotation.set(0, 0, 0); m.wob = 0; this.group.add(m.root); this.peds.set(p.id, m);
+        m.tilt.rotation.set(0, 0, 0); m.wob = 0; m.fill.scale.x = 1; this.group.add(m.root); this.peds.set(p.id, m);
       }
       this.pose(m, p, g, dt, t);
     }
@@ -232,6 +236,8 @@ export class Street {
     m.head.visible = !ko && p.state !== 'hurt' && !dazed; m.ouch.visible = !m.head.visible;
     m.stars.visible = dazed; m.stars.rotation.y = t * 4;
     m.mark.visible = p.state === 'angry' && !dazed && Math.hypot(p.x - g.x, p.z - g.z) > 3.2; m.mark.position.y = 2.12 + Math.sin(t * 9) * 0.04; m.mark.rotation.y = -p.face + g.yaw;
+    const hp = Math.max(0, p.hp / p.type.hp);
+    m.bar.visible = !ko && hp < 1; m.bar.rotation.y = g.yaw - p.face; m.fill.scale.x = damp(m.fill.scale.x, Math.max(0.001, hp), 14, dt); m.fill.material.color.setHex(hp < 0.35 ? RED : GOLD);
     if (ko) {
       // 拋物線飛走，最後在天上閃一下
       const f = p.fly, s = p.t;
@@ -250,18 +256,23 @@ export class Street {
     m.root.visible = true; m.root.scale.setScalar(this.shapes[m.id].tall);
     m.root.position.set(p.x, 0.02, p.z); m.root.rotation.y = p.face;
     const run = p.state === 'flee', w = t * (run ? 15 : 5.2 + p.pace * 2) + p.phase, stride = Math.min(1, p.speed / 0.8) * (run ? 0.95 : 0.55);
-    const hurt = p.state === 'hurt' ? 1 - p.t / 0.45 : 0;
+    const hurt = p.state === 'hurt' ? Math.max(0, 1 - p.t / 0.45) : 0, reel = p.state === 'hurt' ? Math.sin(p.t * 7) * 0.13 : 0, kick = a?.move === 'kick';
     m.tilt.position.y = 0.95 + Math.abs(Math.sin(w)) * 0.045 * stride - (p.state === 'tired' ? 0.05 : 0);
-    m.tilt.rotation.x = damp(m.tilt.rotation.x, -hurt * 0.6 + (run ? 0.18 : p.state === 'tired' ? 0.45 : a?.stage === 'strike' ? 0.22 : 0), 18, dt);
-    m.tilt.rotation.z = damp(m.tilt.rotation.z, dazed ? Math.sin(t * 5) * 0.2 : hurt * 0.3, 14, dt);
+    m.tilt.rotation.x = damp(m.tilt.rotation.x, -hurt * 0.6 + (run ? 0.18 : p.state === 'tired' ? 0.45 : a?.stage === 'strike' ? (kick ? -0.35 : 0.22) : kick ? -0.2 : 0), 18, dt);
+    m.tilt.rotation.z = damp(m.tilt.rotation.z, dazed ? Math.sin(t * 5) * 0.2 : hurt * 0.3 + reel, 14, dt);
     for (const k of [-1, 1]) {
-      m.legs[k].rotation.x = Math.sin(w) * k * stride;
+      let lx = Math.sin(w) * k * stride, ly = 1;
+      if (kick && k === -a.side) {       // 先抬腳，再往鏡頭踹
+        const q = Math.min(1, a.t / (a.stage === 'windup' ? 0.35 : 0.12));
+        if (a.stage === 'windup') lx = -1.2 * q; else { const out = a.t < 0.3 ? q : Math.max(0, 1 - (a.t - 0.3) * 5); lx = -2.15 * out; ly = 1 + 0.35 * out; }
+      }
+      const leg = m.legs[k]; leg.rotation.x = kick ? damp(leg.rotation.x, lx, 26, dt) : lx; leg.scale.y = damp(leg.scale.y, ly, 30, dt);
       let rx = -Math.sin(w) * k * stride, rz = k * 0.13, sy = 1;
       if (run) { rx = -2.8 + Math.sin(t * 22 + k) * 0.3; rz = k * 0.35; }
       else if (p.state === 'tired') rx = -0.5;
       else if (dazed) rz = k * 0.5;
       else if (p.state === 'angry') { rx = -1.9; rz = -k * 0.25; }
-      if (a && k === a.side * -1) {      // 路人面向玩家，左右相反
+      if (a && !kick && k === a.side * -1) {      // 路人面向玩家，左右相反
         const q = Math.min(1, a.t / (a.stage === 'windup' ? 0.35 : 0.12));
         if (a.stage === 'windup') { rx = a.move === 'hook' ? -1.5 : 0.9 * q; rz = a.move === 'hook' ? k * 1.4 * q : k * 0.4; }
         else { rx = -1.6; rz = -k * 0.12; sy = 1 + 1.15 * (a.t < 0.3 ? q : Math.max(0, 1 - (a.t - 0.3) * 5)); }
