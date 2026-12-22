@@ -1,26 +1,62 @@
 // 比賽規則與對手 AI。不碰畫面與聲音，只吐事件，方便用 Node 模擬對戰來調平衡。
 
+// level 1~5；venue 對應 venues.js 的場景；look 對應 boxer.js 的造型
 export const OPPONENTS = [
   {
-    id: 'kun', name: '鍋貼阿坤', tag: '夜市擂台主', level: 1,
+    id: 'kun', name: '鍋貼阿坤', tag: '夜市擂台主', level: 1, venue: 'night',
     blurb: '出拳前會大大往後拉，看清楚再閃。適合第一場。',
     hp: 260, power: 0.85, tempo: 1.7, windup: 1.15, guard: 0.3, downs: 1, combo: 0.0,
     moves: { jab: 5, cross: 2, hook: 1 },
     look: { skin: 0xf0b98a, shorts: 0xf4c430, trim: 0xd8321f, glove: 0x1c5fa8, bulk: 1.18, hair: 'band' },
   },
   {
-    id: 'ma', name: '閃電小馬', tag: '河堤快拳手', level: 2,
+    id: 'zhu', name: '菜籃阿珠', tag: '菜市場女王', level: 1, venue: 'market',
+    blurb: '愛用大勾拳橫掃，蹲下就躲得掉。',
+    hp: 290, power: 0.9, tempo: 1.5, windup: 1.1, guard: 0.32, downs: 1, combo: 0.1,
+    moves: { jab: 3, hook: 5 },
+    look: { skin: 0xf3c09a, shorts: 0x4a3a86, trim: 0xffc21a, glove: 0x1f8a7a, bulk: 1.08, hair: 'perm', shirt: 0xe0467f },
+  },
+  {
+    id: 'ma', name: '閃電小馬', tag: '河堤快拳手', level: 2, venue: 'river',
     blurb: '會連打。擋住前面的快拳，等重拳再閃。',
     hp: 340, power: 1.15, tempo: 1.0, windup: 0.88, guard: 0.45, downs: 1, combo: 0.45,
     moves: { jab: 5, cross: 2, hook: 2, upper: 1 },
     look: { skin: 0xc98654, shorts: 0x1f8a7a, trim: 0xfff1d0, glove: 0x1f8a7a, bulk: 0.92, hair: 'mohawk' },
   },
   {
-    id: 'iron', name: '鐵山金剛', tag: '不敗冠軍', level: 3,
+    id: 'chen', name: '太極老陳', tag: '廟口老師傅', level: 2, venue: 'temple',
+    blurb: '動作慢，防守很緊，但每一拳都很重。踢腿能撬開他。',
+    hp: 300, power: 1.4, tempo: 1.5, windup: 1.2, guard: 0.75, downs: 1, combo: 0.0,
+    moves: { cross: 4, upper: 3, hook: 1 },
+    look: { skin: 0xe8b48c, shorts: 0x2b3a4a, trim: 0xe9d9b4, glove: 0xb5321f, bulk: 0.95, hair: 'sage', shirt: 0xf4ecd8 },
+  },
+  {
+    id: 'lun', name: '泰拳阿倫', tag: '沙灘飛腿', level: 3, venue: 'beach',
+    blurb: '會用腳！看到他抬腿就往旁邊閃。',
+    hp: 350, power: 1.15, tempo: 1.05, windup: 0.95, guard: 0.45, downs: 1, combo: 0.35,
+    moves: { jab: 3, cross: 1, kick: 5 },
+    look: { skin: 0xa86a40, shorts: 0xe5341d, trim: 0xffc21a, glove: 0xff8a3c, bulk: 1.0, hair: 'mongkol' },
+  },
+  {
+    id: 'kuai', name: '外送阿快', tag: '屋頂飛毛腿', level: 3, venue: 'roof',
+    blurb: '全場最快，會一直連打。先穩穩擋住，抓空檔反擊。',
+    hp: 310, power: 1.1, tempo: 0.62, windup: 0.74, guard: 0.4, downs: 1, combo: 0.6,
+    moves: { jab: 8, hook: 2, cross: 1 },
+    look: { skin: 0xf0c298, shorts: 0x2a2440, trim: 0x5fe0d8, glove: 0x6a3d8f, bulk: 0.9, hair: 'helmet', shirt: 0x19a7a0 },
+  },
+  {
+    id: 'iron', name: '鐵山金剛', tag: '不敗冠軍', level: 4, venue: 'dome',
     blurb: '防守緊、拳頭重。直拳打不穿，用勾拳和上勾拳撬開。',
     hp: 390, power: 1.35, tempo: 0.85, windup: 0.76, guard: 0.6, downs: 2, combo: 0.4,
     moves: { jab: 3, cross: 3, hook: 3, upper: 2 },
     look: { skin: 0x9b5f3c, shorts: 0x2a2440, trim: 0xe0a526, glove: 0x2a2440, bulk: 1.3, hair: 'mask' },
+  },
+  {
+    id: 'bear', name: '拳王黑熊', tag: '雪山之王', level: 5, venue: 'snow',
+    blurb: '最後的王。拳腳都來，又快又重，每一下都要看清楚。',
+    hp: 430, power: 1.5, tempo: 0.75, windup: 0.72, guard: 0.6, downs: 2, combo: 0.45,
+    moves: { jab: 3, cross: 2, hook: 2, upper: 2, kick: 3 },
+    look: { skin: 0xc98654, shorts: 0x3f6f9a, trim: 0xfff1d0, glove: 0xe5341d, bulk: 1.36, hair: 'bear', shirt: 0x3a3238, crescent: true },
   },
 ];
 
@@ -30,6 +66,7 @@ export const MOVES = {
   cross: { dmg: 16, windup: 1.0, heavy: true,  answer: 'side',  dodge: ['left', 'right'] },
   hook:  { dmg: 17, windup: 1.05, heavy: true, answer: 'duck',  dodge: ['down'] },
   upper: { dmg: 19, windup: 1.1, heavy: true,  answer: 'side',  dodge: ['left', 'right'] },
+  kick:  { dmg: 18, windup: 1.05, heavy: true, answer: 'side',  dodge: ['left', 'right'] },
 };
 
 const PUNCH = {

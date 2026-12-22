@@ -29,15 +29,15 @@ body[data-screen=menu] #menu{display:flex;flex-direction:column;justify-content:
   clip-path:polygon(0 0,100% 0,calc(100% - 64px) 100%,0 100%);padding-right:88px}
 h1{font-size:clamp(52px,8.6vw,104px);line-height:1;color:var(--cream);text-shadow:5px 5px 0 var(--ink)}
 .lead{font-size:clamp(17px,1.9vw,21px);max-width:24em}
-#picker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:4px}
-#picker button{font-family:var(--head);font-weight:900;display:grid;gap:2px;padding:12px 8px;font-size:clamp(17px,1.9vw,21px);line-height:1.25;background:var(--deep);color:var(--cream);text-align:center}
+#picker{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-top:4px}
+#picker button{font-family:var(--head);font-weight:900;display:grid;gap:1px;padding:9px 4px;font-size:clamp(15px,1.55vw,19px);line-height:1.25;background:var(--deep);color:var(--cream);text-align:center}
 #picker button[aria-checked=true]{background:var(--cream);color:var(--ink);box-shadow:0 5px 0 var(--ink)}
-#picker small{font:500 14px/1.4 "PingFang TC","Noto Sans TC",sans-serif}
+#picker small{font:500 13px/1.4 "PingFang TC","Noto Sans TC",sans-serif}
 #picker .lv{display:flex;justify-content:center;gap:4px;margin-top:4px}
-#picker .lv i{width:16px;height:7px;border-radius:2px;background:currentColor;opacity:.25}
+#picker .lv i{width:12px;height:6px;border-radius:2px;background:currentColor;opacity:.25}
 #picker .lv i.on{opacity:1}
 #picker .won{color:inherit}
-#blurb{min-height:3.1em;font-size:18px}
+#blurb{min-height:1.6em;font-size:18px}
 #menu .big{background:var(--gold);color:var(--ink)}
 #menu .street{background:var(--teal2);color:var(--cream)}
 #menu .duel{background:#1c5fa8;color:var(--cream)}
@@ -67,7 +67,7 @@ body[data-screen=setup]:not(.live) #stage{filter:brightness(.5)}
 /* 比賽 */
 body[data-screen=hud] #hud,body[data-screen=panel] #hud{display:block;padding-top:calc(14px + var(--t))}
 .top{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:clamp(10px,2vw,24px);align-items:start}
-.side b{display:block;font-size:clamp(18px,2.4vw,26px);line-height:1.2;margin-bottom:4px;text-shadow:2px 2px 0 var(--ink);white-space:nowrap}
+.side b{display:block;font-size:clamp(18px,2.4vw,26px);line-height:1.2;margin-bottom:4px;-webkit-text-stroke:3px var(--ink);paint-order:stroke fill;white-space:nowrap}
 .foe{text-align:right}
 .hp{height:clamp(22px,3vw,30px);background:var(--ink);border:3px solid var(--ink);border-radius:8px;overflow:hidden;display:flex}
 .foe .hp{justify-content:flex-end}
@@ -96,7 +96,7 @@ body[data-screen=hud] #hud,body[data-screen=panel] #hud{display:block;padding-to
 #combo.on{opacity:1}
 #combo strong{display:block;font-size:clamp(70px,11vw,130px);color:var(--gold);-webkit-text-stroke:3px var(--ink);text-shadow:5px 5px 0 var(--ink)}
 #combo span{font:900 26px var(--head);text-shadow:2px 2px 0 var(--ink)}
-#note{position:absolute;left:0;right:0;top:20%;text-align:center;font:900 clamp(28px,4.4vw,48px)/1.1 var(--head);text-shadow:3px 3px 0 var(--ink);opacity:0}
+#note{position:absolute;left:0;right:0;top:20%;text-align:center;font:900 clamp(28px,4.4vw,48px)/1.1 var(--head);-webkit-text-stroke:7px var(--ink);paint-order:stroke fill;opacity:0}
 #shout{position:absolute;inset:0;display:grid;place-items:center;text-align:center;font:900 clamp(80px,17vw,210px)/1 var(--head);color:var(--cream);-webkit-text-stroke:5px var(--ink);paint-order:stroke fill;text-shadow:9px 9px 0 var(--red);opacity:0;pointer-events:none}
 .pop{animation:pop var(--d,.9s) cubic-bezier(.2,1.5,.4,1) both}
 @keyframes pop{0%{opacity:0;transform:scale(1.7)}18%{opacity:1;transform:scale(1)}80%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.96)}}

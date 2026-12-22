@@ -1,6 +1,6 @@
 // 街頭亂鬥：一條路走到底，路人一個接一個過來找你打。純邏輯，不碰畫面。
 // 座標：玩家永遠在 x = 0，往 -z 前進；yaw 只用來稍微轉頭看對手。路人的 face 為面向 +z 起算的角度。
-import { MOVES as BOXING, isKick } from './fight.js';
+import { MOVES, isKick } from './fight.js';
 
 export const BLOCK = 36;            // 一個街區的週期（含馬路）
 export const ROAD = 6;              // 馬路中心到騎樓邊的距離
@@ -14,8 +14,6 @@ export const PLAZAS = {
   '3,1': { kind: 'park', solids: [[0, 0, 2.4], ...CORNERS(8).map(c => [...c, 0.6])] },
   '0,0': { kind: 'park', solids: [[0, 0, 2.4], ...CORNERS(8).map(c => [...c, 0.6])] },
 };
-// 路人除了拳擊動作還會踢人：往旁邊閃，或在他抬腳時先踢回去
-export const MOVES = { ...BOXING, kick: { windup: 1.05, heavy: true, answer: 'side', dodge: ['left', 'right'] } };
 export const LOCK = 2.2;            // 打到人後盯住他多久
 // 同時有幾個人圍上來：一開始四個，越打越多
 export const rivals = time => Math.min(8, 4 + Math.floor(time / 20));

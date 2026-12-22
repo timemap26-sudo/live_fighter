@@ -6,6 +6,7 @@ import { StreetGame, START_TIME } from './street.js';
 import { Duel, DUEL_REST } from './duel.js';
 import { PlayerSlots } from './players.js';
 import { Arena } from './scene.js';
+import { VENUES } from './venues.js';
 import { Sound } from './audio.js';
 
 const $ = id => document.getElementById(id);
@@ -27,7 +28,7 @@ const pose = new PoseInterpreter(), pose2 = new PoseInterpreter(), slots = new P
 const arena = new Arena($('gl'));
 
 let screen = 'menu', game = null, source = 'camera', want = 'fight';
-let picked = Math.min(store.get('picked', 0), OPPONENTS.length - 1);
+let picked = Math.max(0, OPPONENTS.findIndex(o => o.id === store.get('foe', 'kun')));
 let wins = store.get('wins', {});
 let paused = false, countdown = null, lostFor = 0, seenFor = 0, dwell = 0, last = null, last2 = null, slow = 0;
 let panelMain = null, panelAlt = null, panelRaise = false, handWasDown = false;
@@ -48,9 +49,9 @@ function drawPicker() {
     const b = document.createElement('button');
     b.setAttribute('role', 'radio');
     b.setAttribute('aria-checked', i === picked);
-    const lv = [1, 2, 3].map(n => `<i class="${n <= o.level ? 'on' : ''}"></i>`).join('');
+    const lv = [1, 2, 3, 4, 5].map(n => `<i class="${n <= o.level ? 'on' : ''}"></i>`).join('');
     b.innerHTML = `${o.name}<small>${wins[o.id] ? '已擊敗' : o.tag}</small><span class="lv" aria-label="難度 ${o.level}">${lv}</span>`;
-    b.onclick = () => { sound.unlock(); picked = i; store.set('picked', i); drawPicker(); arena.setOpponent(OPPONENTS[i]); };
+    b.onclick = () => { sound.unlock(); picked = i; store.set('foe', o.id); drawPicker(); arena.setOpponent(OPPONENTS[i]); };
     return b;
   }));
   $('blurb').textContent = OPPONENTS[picked].blurb;
@@ -141,7 +142,7 @@ function launch() {
   body.classList.toggle('street-mode', street);
   game = drill ? new Drill() : street ? new StreetGame() : duo ? new Duel() : new Fight(OPPONENTS[picked]);
   if (street) arena.enterStreet(game); else arena.leaveStreet();
-  arena.leaveDuel(); arena.setOpponent(OPPONENTS[drill ? 0 : picked]); if (duo) arena.enterDuel(game);
+  arena.leaveDuel(); arena.setOpponent(OPPONENTS[drill ? 0 : picked]); if (duo) { arena.setVenue(duelVenue()); arena.enterDuel(game); }
   arena.playerDown = false;
   $('lesson').hidden = !drill;
   $('pads').hidden = source !== 'touch' || duo; $('duo-pads').hidden = source !== 'touch' || !duo;
@@ -154,6 +155,12 @@ function launch() {
   if (drill) drawLesson();
   show('hud');
   startCount();
+}
+
+// 雙人對打每場換一個地方
+function duelVenue() {
+  const all = Object.keys(VENUES).filter(k => k !== arena.lastDuel);
+  return (arena.lastDuel = all[Math.floor(Math.random() * all.length)]);
 }
 
 function startCount() { countdown = { t: 0, n: 4 }; }
@@ -207,7 +214,7 @@ function results(e) {
   panel({
     title: win ? '你贏了' : '再練練', text: `對上${opp.name}：${how}。`,
     stats: [['出拳', s.thrown - s.kicks], ['踢腿', s.kicks], ['命中', s.thrown ? Math.round(s.landed / s.thrown * 100) + '%' : '0%'], ['最長連擊', s.bestCombo], ['閃過', s.dodged], ['擋下', s.blocked]],
-    main: next ? ['挑戰下一位', () => { picked++; store.set('picked', picked); launch(); }] : ['再打一場', launch],
+    main: next ? ['挑戰下一位', () => { picked++; store.set('foe', OPPONENTS[picked].id); launch(); }] : ['再打一場', launch],
     alt: ['回選單', toMenu], raise: true,
   });
 }
@@ -234,7 +241,7 @@ function drawLesson() {
 const say = (who, t, d = 0.8) => pop($('say' + (who + 1)), t, d);
 function onDuel(e) {
   switch (e.kind) {
-    case 'bell': sound.bell(2); shout('開打', 0.9); arena.cheer(0.7); break;
+    case 'bell': sound.bell(2); shout('開打', 0.9); arena.cheer(0.7); if (e.round === 1) note(VENUES[arena.venueId].name, 2); break;
     case 'throw': sound.whoosh(); if (e.tired) say(e.who, '沒力了'); break;
     case 'hit':
       if (isKick(e.type)) sound.kick(); else sound.hit(e.counter || e.open || e.type === 'upper');
@@ -257,7 +264,7 @@ function onDuel(e) {
 function onEvent(e) {
   if (game instanceof Duel) return onDuel(e);
   switch (e.kind) {
-    case 'bell': sound.bell(2); shout('開打', 0.9); arena.cheer(0.7); break;
+    case 'bell': sound.bell(2); shout('開打', 0.9); arena.cheer(0.7); if (e.round === 1) note(VENUES[arena.venueId].name, 2); break;
     case 'throw': sound.whoosh(); arena.throwPunch(e.side, e.type); if (e.tired) note('體力不足，先防守'); break;
     case 'air': arena.throwPunch(e.side, e.type); break;
     case 'hit':
