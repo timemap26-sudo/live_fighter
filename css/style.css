@@ -25,7 +25,7 @@ button:focus-visible{outline:4px solid var(--gold);outline-offset:3px}
 .screen{position:fixed;inset:0;display:none;padding:calc(var(--pad) + var(--t)) calc(var(--pad) + var(--r)) calc(var(--pad) + var(--b)) calc(var(--pad) + var(--l))}
 
 /* 主選單：左邊紅色海報塊，右邊是擂台上的對手 */
-body[data-screen=menu] #menu{display:flex;flex-direction:column;justify-content:center;gap:clamp(12px,2.2vh,22px);width:min(56%,640px);right:auto;background:var(--red);
+body[data-screen=menu] #menu{display:flex;flex-direction:column;justify-content:safe center;overflow-y:auto;gap:clamp(12px,2.2vh,22px);width:min(56%,640px);right:auto;background:var(--red);
   clip-path:polygon(0 0,100% 0,calc(100% - 64px) 100%,0 100%);padding-right:88px}
 h1{font-size:clamp(52px,8.6vw,104px);line-height:1;color:var(--cream);text-shadow:5px 5px 0 var(--ink)}
 .lead{font-size:clamp(17px,1.9vw,21px);max-width:24em}
@@ -43,6 +43,19 @@ h1{font-size:clamp(52px,8.6vw,104px);line-height:1;color:var(--cream);text-shado
 #menu .duel{background:#1c5fa8;color:var(--cream)}
 #menu .big{padding:0 clamp(18px,2.4vw,34px)}
 #menu .small{gap:20px;margin-top:-4px}
+
+/* 照片換臉：在選單裡切換，右邊直接看到結果 */
+#face,.face-edit .lead,.face-edit #blurb,.face-edit #menu>.row,.face-edit #menu>.note{display:none}
+.face-edit #face{display:grid;gap:clamp(12px,2.2vh,22px)}
+#face-msg{font-size:18px;min-height:1.6em}
+#face-list{display:flex;flex-wrap:wrap;gap:10px}
+#face-list button{width:68px;height:84px;padding:0;background:var(--deep);display:grid;place-items:center;overflow:hidden;color:var(--cream);font-size:15px;line-height:1.3}
+#face-list button[aria-checked=true]{background:var(--gold);color:var(--ink);box-shadow:0 5px 0 var(--ink)}
+#face-list canvas{width:54px;height:68px;display:block}
+#face-pick{border:3px solid var(--ink);border-radius:14px;display:inline-flex;align-items:center;cursor:pointer;position:relative}
+#face-pick input{position:absolute;inset:0;opacity:0;font-size:0;cursor:pointer}
+#face [hidden]{display:none}
+.busy #face-pick,.busy #face-paste{opacity:.5;pointer-events:none}
 
 /* 鏡頭 */
 #cam{position:fixed;overflow:hidden;background:var(--ink);border:3px solid var(--ink);border-radius:14px;display:none;z-index:2}

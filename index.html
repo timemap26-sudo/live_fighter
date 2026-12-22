@@ -38,7 +38,23 @@
     <button id="btn-street" class="big street">街頭亂鬥</button>
     <button id="btn-duel" class="big duel">雙人對打</button>
     <button id="btn-drill" class="alt">暖身教學</button>
+    <button id="btn-face" class="alt">照片換臉</button>
   </div>
+  <!-- 把照片裡的臉貼到對手頭上 -->
+  <section id="face" aria-label="照片換臉">
+    <p id="face-msg" role="status"></p>
+    <div id="face-list" role="radiogroup" aria-label="選擇臉"></div>
+    <div class="row">
+      <label class="big" id="face-pick" tabindex="0" role="button">選照片<input id="face-file" type="file" accept="image/*"></label>
+      <button id="face-paste" class="alt">貼上</button>
+      <button id="face-done" class="alt">完成</button>
+    </div>
+    <div class="row small">
+      <button id="face-all" class="link">八位對手都用這張</button>
+      <button id="face-del" class="link">刪掉這張照片</button>
+    </div>
+    <p class="note">照片只存在這台裝置上，不會上傳。用別人的照片，先問過他。</p>
+  </section>
   <div class="row small">
     <button id="btn-sound" class="link" aria-pressed="true">音效：開</button>
     <button id="btn-touch" class="link" aria-pressed="false">操控：鏡頭</button>

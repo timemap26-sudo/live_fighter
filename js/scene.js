@@ -389,7 +389,7 @@ export class Arena {
     view.y = damp(view.y, live ? -Math.max(0, Math.min(1.7, input.duck)) * 0.27 : 0, 16, dt);
     view.roll = damp(view.roll, live ? -Math.max(-1.5, Math.min(1.5, input.lean)) * 0.05 : 0, 10, dt);
     this.playerFall = damp(this.playerFall, this.playerDown ? 1 : 0, this.playerDown ? 5 : 3, dt);
-    const o = this.orbit, a = Math.sin(this.t * 0.25) * 0.32 + 0.12, f = this.playerFall, sh = this.shake * 0.035;
+    const o = this.orbit, a = (Math.sin(this.t * 0.25) * 0.32 + 0.12) * (1 - (this.near || 0) * 0.6), f = this.playerFall, sh = this.shake * 0.035;
     const portrait = cam.aspect < 1;
     const ox = Math.sin(a) * 2.5, oz = Math.cos(a) * 2.5;
     cam.position.set(
@@ -397,14 +397,17 @@ export class Arena {
       (EYE.y + view.y + Math.sin(this.t * 2.6) * 0.006) * (1 - o) + 1.5 * o - f * 1.15 + Math.sin(this.t * 83) * sh,
       EYE.z * (1 - o) + oz * o);
     // 選單時角色偏右，把左側讓給文字
-    const shift = o * (portrait ? 0 : -0.62);
-    cam.lookAt(shift * Math.cos(a) + view.x * 0.35, 1.47 + (portrait ? -0.3 * o : 0) + view.y * 0.25 + f * 0.9, -shift * Math.sin(a) * o);
+    // 換臉時鏡頭靠近，看得清楚
+    const near = this.near = damp(this.near || 0, this.closeup && !live ? 1 : 0, 5, dt);
+    if (near > 0.001) { cam.position.x *= 1 - near * 0.44; cam.position.z *= 1 - near * 0.44; cam.position.y += near * 0.14; }
+    const shift = o * (portrait ? 0 : -0.62 * (1 - near * 0.44));
+    cam.lookAt(shift * Math.cos(a) + view.x * 0.35, 1.47 + near * (portrait ? 0.06 : 0.16) + (portrait ? -0.3 * o : 0) + view.y * 0.25 + f * 0.9, -shift * Math.sin(a) * o);
     cam.rotateZ(view.roll + f * 0.55);
 
     const b = this.boxer;
     if (b) {
       if (act) act.heavy = MOVES[act.move].heavy;
-      Object.assign(b.pose, { action: act || null, guard: false, stunned: false, down: false, cheer: false }, state);
+      Object.assign(b.pose, { action: act || null, guard: false, stunned: false, down: false, cheer: false, show: this.closeup && !live }, state);
       b.update(dt, EYE);
     }
     this.updateGloves(dt);

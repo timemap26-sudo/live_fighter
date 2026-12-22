@@ -137,6 +137,7 @@ export class Boxer {
     this.mouth = new THREE.Mesh(ball(0.04, 1.1, 0.28, 0.35), new THREE.MeshBasicMaterial({ color: 0x5a1712 }));
     this.mouth.position.set(0, -0.098, 0.143); head.add(this.mouth);
     this.addHair(hair, head, trim);
+    if (this.look.face) this.addFace(head, this.look.face);
     this.body.add(head);
     this.root.add(this.body);
     // 腿
@@ -159,6 +160,23 @@ export class Boxer {
       m.position.set(Math.cos(i * 1.257) * 0.25, 0, Math.sin(i * 1.257) * 0.25); this.stars.add(m);
     }
     this.stars.position.y = 0.26; this.stars.visible = false; head.add(this.stars);
+  }
+
+  // 貼上照片的臉：順著頭的弧度鋪一片，原本的五官拿掉
+  addFace(head, { texture, ratio }) {
+    for (const o of [...head.children]) if (o.position.z > 0.09 && o.position.y < 0.1 && Math.abs(o.position.x) < 0.15) head.remove(o);
+    const w = 0.305, h = clamp(w * ratio, 0.35, 0.42), top = 0.135, g = new THREE.PlaneGeometry(w, h, 26, 32), p = g.attributes.position;
+    const dome = (x, y, a, b, c) => c * Math.sqrt(Math.max(0, 1 - (x / a) ** 2 - (y / b) ** 2));
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i) + top - h / 2;
+      const skull = dome(x, y, 0.157, 0.178, 0.162), jaw = dome(x, y + 0.1, 0.124, 0.0885, 0.112) + 0.035, hull = dome(x, y + 0.03, 0.168, 0.225, 0.168);
+      p.setXYZ(i, x, y, Math.max(skull, jaw, hull) + 0.008 + 0.022 * Math.exp(-((x / 0.03) ** 2) - ((y + 0.03) / 0.045) ** 2));   // 鼻子稍微凸起
+    }
+    g.computeVertexNormals();
+    this.face = new THREE.Mesh(g, toon(0xffffff, { map: texture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    // 打光和皮膚一樣，但用平滑的法線，臉上才不會有一條一條的陰影
+    const n = g.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, p.getX(i) * 1.2, 0.35, 0.93);
+    head.add(this.face); head.scale.setScalar(1.24); head.position.y += 0.04;          // 頭放大一點，才看得清楚是誰
   }
 
   addHair(kind, head, trim) {
@@ -256,6 +274,8 @@ export class Boxer {
       const w = p.hands[k]; if (!w) continue;
       goal[s].set(clamp(-w.x * 0.36, -0.55, 0.55), clamp(1.4 + w.y * 0.34, 0.85, 2.05), 0.34);
     }
+    if (this.face && !p.guard && !a) { goal[-1].y -= 0.1; goal[1].y -= 0.1; goal[-1].x -= 0.03; goal[1].x += 0.03; }     // 別擋住照片的臉
+    if (p.show) { goal[-1].set(-0.3, 1.12, 0.3); goal[1].set(0.3, 1.1, 0.34); }
     if (p.guard) { goal[-1].set(-0.095, 1.62, 0.33); goal[1].set(0.095, 1.6, 0.35); crouch = 0.05; }
     if (p.stunned) { goal[-1].set(-0.34, 1.02, 0.16 + Math.sin(t * 7) * 0.05); goal[1].set(0.34, 1.0, 0.16 + Math.cos(t * 7) * 0.05); }
     if (p.cheer) { goal[-1].set(-0.3, 2.05 + bob * 2, 0.1); goal[1].set(0.3, 2.05 - bob * 2, 0.1); }
