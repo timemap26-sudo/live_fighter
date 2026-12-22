@@ -33,13 +33,28 @@
   <p class="lead">站到 iPad 前面，真的揮拳踢腿。鏡頭看得懂你的直拳、勾拳、踢腿、防守和閃躲。</p>
   <div id="picker" role="radiogroup" aria-label="選擇對手"></div>
   <p id="blurb"></p>
-  <div class="row">
+  <div class="row modes">
     <button id="btn-fight" class="big">開打</button>
     <button id="btn-street" class="big street">街頭亂鬥</button>
     <button id="btn-duel" class="big duel">雙人對打</button>
+    <button id="btn-online" class="big online">連線對打</button>
+  </div>
+  <div class="row">
     <button id="btn-drill" class="alt">暖身教學</button>
     <button id="btn-face" class="alt">照片換臉</button>
   </div>
+  <!-- 連線對打的等待室 -->
+  <section id="net" aria-label="連線對打">
+    <p id="net-msg" role="status"></p>
+    <div id="net-who"><p class="ok"><small>你</small><b id="net-me"></b></p><p><small>朋友</small><b id="net-foe"></b></p></div>
+    <div class="row">
+      <button id="net-ready" class="big" hidden>準備</button>
+      <button id="net-share" class="big">傳連結給朋友</button>
+      <button id="net-copy" class="alt">複製連結</button>
+      <button id="net-leave" class="alt">離開</button>
+    </div>
+    <p class="note">上面選你要上場的角色。只會傳動作給朋友，不會傳鏡頭畫面和照片。</p>
+  </section>
   <!-- 把照片裡的臉貼到對手頭上 -->
   <section id="face" aria-label="照片換臉">
     <p id="face-msg" role="status"></p>

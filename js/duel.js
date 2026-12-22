@@ -25,6 +25,7 @@ export class Duel {
     this.fighters = [fighter(), fighter()];
     this.events = []; this.queue = []; this.time = 0; this.phaseT = 0; this.phase = 'idle';      // idle | fight | down | rest | over
     this.round = 1; this.clock = roundTime; this.downed = -1;
+    this.lag = [0, 0];                                 // 連線對打：對方晚多少秒才看得到出手，就多給他多少時間閃
   }
 
   emit(kind, d = {}) { this.events.push({ kind, ...d }); }
@@ -94,7 +95,7 @@ export class Duel {
     f.stamina = Math.max(0, f.stamina - HITS[type].cost); f.lastThrow = this.time;
     f.stats.thrown++; if (kick) f.stats.kicks++;
     this.emit('throw', { who, side, type, tired });
-    this.queue.push({ at: this.time + (kick ? KICK_TRAVEL : TRAVEL), who, side, type, power: power * (tired ? 0.45 : 1) });
+    this.queue.push({ at: this.time + (kick ? KICK_TRAVEL : TRAVEL) + this.lag[1 - who], who, side, type, power: power * (tired ? 0.45 : 1) });
   }
 
   land({ who, side, type, power }) {
