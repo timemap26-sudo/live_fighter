@@ -4,6 +4,8 @@ import { Fight, OPPONENTS, REST_TIME, isKick } from './fight.js';
 import { Drill } from './drill.js';
 import { StreetGame, START_TIME } from './street.js';
 import { Duel, DUEL_REST } from './duel.js';
+import { RemoteDuel, VERSION, snapshot, readInput, readPunch } from './online.js';
+import { Room, newCode, codeFrom, linkFor } from './net.js';
 import { PlayerSlots } from './players.js';
 import { Arena } from './scene.js';
 import { VENUES } from './venues.js';
@@ -53,7 +55,7 @@ function drawPicker() {
     b.setAttribute('aria-checked', i === picked);
     const lv = [1, 2, 3, 4, 5].map(n => `<i class="${n <= o.level ? 'on' : ''}"></i>`).join('');
     b.innerHTML = `${o.name}<small>${wins[o.id] ? '已擊敗' : o.tag}</small><span class="lv" aria-label="難度 ${o.level}">${lv}</span>`;
-    b.onclick = () => { sound.unlock(); picked = i; store.set('foe', o.id); drawPicker(); dress(); if (body.classList.contains('face-edit')) drawFaces(); };
+    b.onclick = () => { sound.unlock(); picked = i; store.set('foe', o.id); drawPicker(); dress(); if (body.classList.contains('face-edit')) drawFaces(); if (net) { net.say({ t: 'who', who: o.id }); drawNet(); } };
     return b;
   }));
   $('blurb').textContent = OPPONENTS[picked].blurb;
@@ -119,7 +121,7 @@ function toMenu() {
   game = null; paused = false; countdown = null;
   tracker.closeCamera();
   releaseWake();
-  body.classList.remove('camera', 'live', 'seen', 'touch', 'drill', 'street-mode', 'duo-mode');
+  body.classList.remove('camera', 'live', 'seen', 'touch', 'drill', 'street-mode', 'duo-mode', 'online');
   arena.leaveStreet(); arena.leaveDuel();
   dress();
   arena.playerDown = false;
@@ -132,9 +134,9 @@ function toMenu() {
 async function begin(mode, src) {
   want = mode; source = src;
   const duo = mode === 'duel';
-  body.classList.toggle('duo-mode', duo); body.classList.remove('seen');
+  body.classList.toggle('duo-mode', duo); body.classList.toggle('online', mode === 'online'); body.classList.remove('seen');
   sound.unlock();
-  if (src === 'touch') { body.classList.add('touch'); return launch(); }
+  if (src === 'touch') { body.classList.add('touch'); return go(); }
   show('setup');
   setupMsg('正在打開鏡頭', 0);
   try {
@@ -156,6 +158,9 @@ async function begin(mode, src) {
   }
 }
 
+// 就位了：連線對打要等朋友也好，其他模式直接開始
+function go() { if (want === 'online') netReady(); else launch(); }
+
 function setupMsg(text, p) { $('setup-msg').textContent = text; $('setup-bar').style.width = Math.min(1, p) * 100 + '%'; }
 
 function cameraProblem(e) {
@@ -170,7 +175,7 @@ function cameraProblem(e) {
 }
 
 function setupGuide(o) {
-  if (o.events.some(e => e.kind === 'calibrated')) { sound.good(); return launch(); }
+  if (o.events.some(e => e.kind === 'calibrated')) { sound.good(); return go(); }
   const msg = { none: '讓鏡頭看到你的上半身', far: '太遠了，往前一步', near: '太近了，往後退', high: '頭快出鏡了，後退一點' }[o.hint];
   body.classList.toggle('seen', o.tracked);      // 看到人就收起說明，別擋住畫面
   $('legs').textContent = o.tracked ? (o.legs ? '看得到膝蓋，可以踢腿' : '還看不到膝蓋，再後退才能踢腿') : '';
@@ -195,18 +200,18 @@ function duoGuide(os) {
 }
 
 function launch() {
-  const drill = want === 'drill', street = want === 'street', duo = want === 'duel';
+  const drill = want === 'drill', street = want === 'street', duo = want === 'duel', online = want === 'online';
   body.classList.toggle('drill', drill);
   body.classList.toggle('street-mode', street);
-  game = drill ? new Drill() : street ? new StreetGame() : duo ? new Duel() : new Fight(OPPONENTS[picked]);
+  game = drill ? new Drill() : street ? new StreetGame() : duo ? new Duel() : online ? (net.host ? new Duel() : new RemoteDuel(net.say)) : new Fight(OPPONENTS[picked]);
   if (street) arena.enterStreet(game); else arena.leaveStreet();
-  arena.leaveDuel(); dress(drill ? 0 : picked); if (duo) { arena.setVenue(duelVenue()); arena.enterDuel(game); }
+  arena.leaveDuel(); dress(drill ? 0 : online ? net.foe : picked); if (online) arena.setVenue(net.venue); if (duo) { arena.setVenue(duelVenue()); arena.enterDuel(game); }
   arena.playerDown = false;
   $('lesson').hidden = !drill;
   $('pads').hidden = source !== 'touch' || duo; $('duo-pads').hidden = source !== 'touch' || !duo;
   $('downs-me').innerHTML = $('downs').innerHTML = '';
   $('me-name').textContent = street ? '分數' : duo ? '1P' : '你';
-  $('foe-name').textContent = street ? '打飛' : duo ? '2P' : OPPONENTS[picked].name;
+  $('foe-name').textContent = street ? '打飛' : duo ? '2P' : online ? '朋友' : OPPONENTS[picked].name;
   if (street) $('round').textContent = '剩餘秒數';
   $('cue').hidden = true; $('combo').classList.remove('on');
   paused = false; lostFor = 0;
@@ -236,10 +241,14 @@ function panel({ title, text = '', stats = [], main, alt, raise = false, hint = 
 
 function pause() {
   if (!game || paused || screen !== 'hud' || ['rest', 'over'].includes(game.phase)) return;
-  paused = true;
-  panel({ title: '暫停', text: '喘口氣，喝點水。', main: ['繼續', resume], alt: ['離開', toMenu], raise: true });
+  paused = true; tellPause(true);
+  panel({ title: '暫停', text: '喘口氣，喝點水。', main: ['繼續', resume], alt: ['離開', quit], raise: true });
 }
-function resume() { paused = false; lostFor = 0; show('hud'); startCount(); }
+function resume() {
+  if (paused === true || paused === 'lost') tellPause(false);
+  if (want === 'online' && net?.foePaused) return foePause();
+  paused = false; lostFor = 0; show('hud'); startCount();
+}
 
 function streetResults() {
   const s = game.stats, best = store.get('street', 0), top = game.score > best;
@@ -263,6 +272,7 @@ function duelResults({ winner, by }) {
 }
 
 function results(e) {
+  if (want === 'online') return onlineResults(e);
   if (game instanceof Duel) return duelResults(e);
   if (game instanceof StreetGame) return streetResults();
   const s = game.stats, win = e.result === 'win', opp = game.opp;
@@ -274,6 +284,146 @@ function results(e) {
     stats: [['出拳', s.thrown - s.kicks], ['踢腿', s.kicks], ['命中', s.thrown ? Math.round(s.landed / s.thrown * 100) + '%' : '0%'], ['最長連擊', s.bestCombo], ['閃過', s.dodged], ['擋下', s.blocked]],
     main: next ? ['挑戰下一位', () => { picked++; store.set('foe', OPPONENTS[picked].id); launch(); }] : ['再打一場', launch],
     alt: ['回選單', toMenu], raise: true,
+  });
+}
+
+// ---------- 連線對打 ----------
+// net：host 是不是房主；foe 朋友選的角色；gid 目前這場的編號；mine / foeReady 準備好了沒
+let net = null;
+const NET_TEXT = {
+  start: '正在準備連結', waiting: '把連結傳給朋友，他點開就會連進來。', searching: '正在找你的朋友。他要留在遊戲畫面才找得到。',
+  lost: '連線斷了，正在重新連線。', blocked: '兩邊的網路連不起來，還在試。換成同一個 Wi‑Fi，或其中一人改用手機熱點。',
+  offline: '連不上網路，正在重試。', full: '這個房間已經有兩個人了。請朋友重新開一個連結。', unsupported: '這個瀏覽器不能連線對打，請用 Safari 開。', old: '兩邊的遊戲版本不同，都重新整理一次再試。',
+};
+function openNet(code) {
+  body.classList.remove('face-edit'); arena.closeup = false;
+  const host = !code; code ||= newCode();
+  const n = net = { host, code, foe: null, gid: '', venue: 'night', mine: false, foeReady: false, foePaused: false, skips: [false, false], sentAt: 0, say: m => n.room.send(m), state: 'start' };
+  n.room = new Room(code, host, { onState: s => net === n && onNetState(s), onMessage: m => net === n && onNet(m) });
+  body.classList.add('net-edit'); keepAwake(); drawNet();
+}
+function closeNet() {
+  net?.say({ t: 'bye' }); net?.room.close(); net = null;
+  body.classList.remove('net-edit'); releaseWake();
+  if (location.hash) history.replaceState(null, '', location.pathname);
+}
+function drawNet() {
+  if (!net) return;
+  const on = net.state === 'open', foe = net.foe !== null;
+  $('net-msg').textContent = on ? (!foe ? '連上了' : net.foeReady ? '朋友準備好了，就等你。' : '連上了！選好角色，按準備。') : NET_TEXT[net.state];
+  $('net-me').textContent = OPPONENTS[picked].name; $('net-foe').textContent = foe ? OPPONENTS[net.foe].name : '還沒來';
+  $('net-foe').parentElement.classList.toggle('ok', foe);
+  $('net-share').hidden = $('net-copy').hidden = !net.host || on; $('net-ready').hidden = !on || !foe;
+}
+function onNetState(s) {
+  if (s === 'open') net.left = false;
+  net.state = s === 'lost' && net.left ? (net.host ? 'waiting' : 'searching') : s;
+  if (s === 'open') net.say({ t: 'hello', v: VERSION, who: OPPONENTS[picked].id, g: net.gid });
+  if (s === 'lost') {
+    net.foe = game ? net.foe : null; net.foeReady = net.foePaused = false;
+    if (game && game.phase !== 'over') { paused = 'net'; panel({ title: '連線斷了', text: '正在重新連線，連上會自動繼續。', main: ['離開', quit] }); }
+  }
+  drawNet();
+}
+function onNet(m) {
+  const foe = OPPONENTS.findIndex(o => o.id === m.who);
+  switch (m.t) {
+    case 'hello':
+      if (m.v !== VERSION) { net.state = 'old'; net.foe = null; if (game) toLobby(); return drawNet(); }
+      net.foe = Math.max(0, foe); sound.good();
+      if (net.mine) net.say({ t: 'ready', on: true });
+      if (paused === 'net') { if (m.g === net.gid) resume(); else toLobby(); }
+      return drawNet();
+    case 'who': if (foe >= 0) net.foe = foe; return drawNet();
+    case 'ready': net.foeReady = !!m.on; if (m.on && !net.mine) sound.good(); drawNet(); return maybeStart();
+    case 'go': if (!net.host && net.mine && Object.hasOwn(VENUES, m.venue)) startOnline(String(m.g).slice(0, 20), m.venue); return;
+    case 'p': { const p = readPunch(m); if (p && net.host && inMatch() && !paused && !countdown) game.punch(1, p); return; }
+    case 'i': if (net.host && inMatch()) game.fighters[1].input = readInput(m); return;
+    case 's': if (!net.host && inMatch()) game.receive(m); return;
+    case 'pause':
+      net.foePaused = !!m.on;
+      if (m.on && inMatch() && screen === 'hud' && !paused) foePause(); else if (!m.on && paused === 'foe') resume();
+      return;
+    case 'skip': net.skips[1] = true; return trySkip();
+    case 'lobby': net.foeReady = net.foePaused = false; if (inMatch() || net.mine) { friendLeft('朋友回到等待室了'); } return drawNet();
+    case 'bye': net.left = true; net.state = net.host ? 'waiting' : 'searching'; net.foe = null; net.foeReady = net.foePaused = false; if (inMatch() || net.mine) friendLeft('朋友離開了'); return drawNet();
+  }
+}
+const inMatch = () => want === 'online' && game instanceof Duel;
+const tellPause = on => { if (want === 'online') net?.say({ t: 'pause', on }); };
+function foePause() { paused = 'foe'; panel({ title: '朋友暫停了', text: '等他回來，比賽會自動繼續。', main: ['離開', quit] }); }
+function friendLeft(title) { net.mine = false; paused = true; panel({ title, text: '可以回等待室再約一場。', main: ['回等待室', () => toLobby()] }); }
+
+function netReady() {
+  if (!net) return toMenu();
+  net.mine = true; net.say({ t: 'ready', on: true });
+  panel({ title: '準備好了', text: '等朋友就位，兩邊都好了就自動開打。', main: ['離開', quit] });
+  maybeStart();
+}
+function maybeStart() {
+  if (!net.host || !net.mine || !net.foeReady || !net.room.open || net.foe === null) return;
+  const venue = duelVenue(), g = newCode();
+  net.say({ t: 'go', g, venue }); startOnline(g, venue);
+}
+function startOnline(gid, venue) { Object.assign(net, { gid, venue, mine: false, foeReady: false, foePaused: false, skips: [false, false] }); want = 'online'; launch(); }
+function toLobby() {
+  const told = net && (net.mine || inMatch() || screen === 'setup');
+  if (net) net.mine = net.foeReady = false, net.gid = '';
+  want = 'fight'; toMenu(); if (!net) return;
+  body.classList.add('net-edit'); keepAwake(); if (told) net.say({ t: 'lobby' }); drawNet();
+}
+function quit() { if (want === 'online' && net) toLobby(); else toMenu(); }
+function netSkip() { if (net.skips[0]) return; net.skips[0] = true; net.say({ t: 'skip' }); $('panel-main').lastElementChild.textContent = '等朋友'; panelRaise = false; trySkip(); }
+function trySkip() { if (net.host && inMatch() && net.skips[0] && net.skips[1]) game.nextRound(); }
+
+function syncGuest(events, now) {
+  game.lag[1] = Math.min(0.2, net.room.rtt / 1000);
+  if (!events.length && now - net.sentAt < 40) return;
+  net.sentAt = now; net.say(snapshot(game, events));
+}
+
+// 朋友的動作 → 對面那個拳手
+function friendPose() {
+  const f = game.fighters[1], a = f.act, i = f.input, over = game.phase === 'over', down = game.phase === 'down' ? game.downed === 1 : over && game.result.winner === 0 && game.result.by !== 'points';
+  const act = a && { move: isKick(a.type) ? 'kick' : { straight: 'cross', hook: 'hook', upper: 'upper' }[a.type], side: a.side === 'L' ? 1 : -1, stage: 'strike', t: a.t, windup: 0.5 };
+  const lim = (v, lo, hi) => Math.max(lo, Math.min(hi, v || 0));
+  return [act, { guard: game.guarding(1), stunned: game.stunned(1), down, cheer: over && game.result.winner === 1, lean: down ? 0 : lim(i.lean, -1.6, 1.6), duck: down ? 0 : lim(i.duck, 0, 1.6), hands: over ? null : i.hands }];
+}
+
+function onOnline(e) {
+  const me = e.who === 0, s = e.side === 'L' ? 1 : -1;
+  switch (e.kind) {
+    case 'bell': net.skips = [false, false]; if (!paused) show('hud'); sound.bell(2); shout('開打', 0.9); arena.cheer(0.7); if (e.round === 1) note(VENUES[arena.venueId].name, 2); break;
+    case 'air': if (me) arena.throwPunch(e.side, e.type); break;
+    case 'throw': sound.whoosh(); if (me) { arena.throwPunch(e.side, e.type); if (e.tired) note('體力不足，先防守'); } break;
+    case 'hit':
+      if (isKick(e.type)) sound.kick(); else if (me) sound.hit(e.counter || e.open || e.type === 'upper'); else sound.hurt();
+      if (!me) { arena.onHurt({ side: s, heavy: true }, false); $('combo').classList.remove('on'); break; }
+      arena.onHit({ ...e, stun: e.open }); if (e.counter) note('反擊', 0.6);
+      if (e.combo > 1) { $('combo').firstElementChild.textContent = e.combo; $('combo').classList.add('on'); }
+      break;
+    case 'guarded': sound.block(); if (me) { arena.onOppBlock(e); note('被防住了，用腳踢', 0.8); } else { arena.onHurt({ side: s }, true); note('防住了', 0.6); } break;
+    case 'dodged': sound.dodge(); arena.cheer(0.5); note(me ? '閃過！快反擊' : '被閃過了', 1); break;
+    case 'broken': sound.hurt(); arena.cheer(1); note(me ? '防守被打破' : '破防了！快打', 1.4); break;
+    case 'down': sound.bell(1); arena.cheer(1.4); shout(me ? '倒地' : e.final ? '擊倒' : '倒地', 1.1); if (me) arena.playerDown = true; $('combo').classList.remove('on'); break;
+    case 'count': sound.count(); shout(e.n, 0.85); if (me && e.n === 1) note(`快出拳！打 ${game.fighters[0].getUp} 下站起來`, 2.2); break;
+    case 'getUp': if (me) { sound.whoosh(); note(e.left ? `再 ${e.left} 拳站起來` : '站起來了', 1.2); } break;
+    case 'up': sound.good(); if (me) arena.playerDown = false; else note('他站起來了', 1.2); break;
+    case 'roundEnd': sound.bell(3); break;
+    case 'over': {
+      const g = game; sound.bell(3); arena.cheer(1.4);
+      setTimeout(() => { if (game === g && screen === 'hud') { if (e.winner === 1) sound.lose(); else sound.win(); results(e); } }, 1600);
+    }
+  }
+}
+
+function onlineResults({ winner, by }) {
+  const [a, b] = game.fighters.map(f => f.stats), row = (k, f) => [k, `${f(a)}<small> 比 </small>${f(b)}`], win = winner === 0;
+  panel({
+    title: winner < 0 ? '平手' : win ? '你贏了' : '朋友贏了',
+    text: { ko: win ? '朋友沒能在十秒內站起來。' : '你沒能在十秒內站起來。', tko: win ? '你擊倒朋友三次。' : '你被擊倒三次。', points: winner < 0 ? '打滿三回合，不分上下。' : '打滿三回合，判定分出勝負。' }[by] + '下面左邊是你，右邊是朋友。',
+    stats: [row('出拳', s => s.thrown - s.kicks), row('踢腿', s => s.kicks), row('命中', s => s.landed), row('最長連擊', s => s.bestCombo), row('閃過', s => s.dodged), row('擋下', s => s.blocked)],
+    main: ['再打一場', netReady], alt: ['回等待室', quit], raise: true,
   });
 }
 
@@ -320,7 +470,7 @@ function onDuel(e) {
 }
 
 function onEvent(e) {
-  if (game instanceof Duel) return onDuel(e);
+  if (game instanceof Duel) return want === 'online' ? onOnline(e) : onDuel(e);
   switch (e.kind) {
     case 'bell': sound.bell(2); shout('開打', 0.9); arena.cheer(0.7); if (e.round === 1) note(VENUES[arena.venueId].name, 2); break;
     case 'throw': sound.whoosh(); arena.throwPunch(e.side, e.type); if (e.tired) note('體力不足，先防守'); break;
@@ -407,6 +557,10 @@ function drawHud() {
 }
 
 function restPanel() {
+  if (want === 'online') {
+    const [a, b] = game.fighters;
+    return panel({ title: '休息', stats: [['你的血量', Math.round(a.hp)], ['朋友的血量', Math.round(b.hp)]], main: ['我休息好了', netSkip], alt: ['離開', quit], raise: true });
+  }
   if (game instanceof Duel) {
     const [a, b] = game.fighters;
     return panel({ title: '休息', stats: [['1P 血量', Math.round(a.hp)], ['2P 血量', Math.round(b.hp)]], main: [`直接開始第 ${game.round + 1} 回合`, () => { game.nextRound(); show('hud'); }], alt: ['離開', toMenu], raise: true });
@@ -423,9 +577,11 @@ function readCamera(now) {
   body.style.setProperty('--ar', tracker.aspect.toFixed(3));
   drawSkeleton([[tracker.landmarks, o]]);
   if (screen === 'setup' && body.classList.contains('live')) return setupGuide(o);
-  if (screen === 'hud' && !paused && !countdown) for (const e of o.events) if (e.kind === 'punch' || e.kind === 'kick') game.punch(e); else if (e.kind === 'step') game.step?.();
+  if (screen === 'hud' && !paused && !countdown) for (const e of o.events) if (e.kind === 'punch' || e.kind === 'kick') punch(e); else if (e.kind === 'step') game.step?.();
   if (screen === 'hud' && countdown) for (const e of o.events) if (e.kind === 'punch' || e.kind === 'kick') arena.throwPunch(e.side, e.type);
 }
+
+const punch = e => (game instanceof Duel ? game.punch(0, e) : game?.punch(e));
 
 function readDuo(now) {
   const lms = slots.assign(tracker.people);
@@ -446,13 +602,14 @@ function applyDuo() {
 }
 
 function applyInput() {
-  if (game instanceof Duel) return applyDuo();
+  if (want === 'duel' && game) return applyDuo();
+  const give = i => { arena.input = i; if (game instanceof Duel) game.fighters[0].input = i; else if (game) game.input = i; };
   if (source === 'touch') {
     const d = ['left', 'right', 'down'].find(k => held.has(k)) || '';
     const i = { guard: held.has('guard'), dodge: d, lean: d === 'left' ? -1.4 : d === 'right' ? 1.4 : 0, duck: d === 'down' ? 1.5 : 0, hands: null };
-    arena.input = i; if (game) game.input = i;
+    give(i);
   } else if (last) {
-    arena.input = last; if (game) game.input = last;
+    give(last);
   }
 }
 
@@ -482,8 +639,8 @@ function watchPlayer(dt) {
   const missing = players().findIndex(o => !fresh(o, 1500)), ok = missing < 0;
   lostFor = ok ? 0 : lostFor + dt;
   if (lostFor > (want === 'duel' ? 2 : 1.3) && game.phase !== 'over') {
-    paused = 'lost'; seenFor = 0;
-    panel({ title: want === 'duel' ? `看不到 ${missing + 1}P` : '看不到你', text: '回到鏡頭前，讓頭和雙手都在畫面裡，比賽會自動繼續。', main: ['繼續', resume], alt: ['離開', toMenu] });
+    paused = 'lost'; seenFor = 0; tellPause(true);
+    panel({ title: want === 'duel' ? `看不到 ${missing + 1}P` : '看不到你', text: '回到鏡頭前，讓頭和雙手都在畫面裡，比賽會自動繼續。', main: ['繼續', resume], alt: ['離開', quit] });
   }
 }
 
@@ -521,7 +678,9 @@ function frame(now) {
   } else if (game && !paused && screen !== 'menu') {
     const was = game.phase;
     game.update(dt);
-    for (const e of game.drain()) onEvent(e);
+    const happened = game.drain();
+    for (const e of happened) onEvent(e);
+    if (want === 'online' && net?.host && game) syncGuest(happened, now);
     if (game) {
       if (game.phase === 'rest' && was !== 'rest') setTimeout(() => game?.phase === 'rest' && restPanel(), 700);
       if (was === 'rest' && game.phase === 'fight') show('hud');
@@ -535,7 +694,7 @@ function frame(now) {
   if (slow > 0.6 && (arena.quality || 1) > 0.6) { arena.setQuality((arena.quality || 1) - 0.2); slow = 0; }
 
   const f = game instanceof Fight ? game : null;
-  arena.render(dt, game?.act, {
+  if (want === 'online' && game) arena.render(dt, ...friendPose()); else arena.render(dt, game?.act, {
     guard: !!f?.guarding, stunned: !!f?.stunned && f.phase === 'fight',
     down: f?.phase === 'oppDown' || (f?.phase === 'over' && f.result.result === 'win' && f.result.by === 'ko'),
     cheer: f?.phase === 'playerDown' || (f?.phase === 'over' && f.result.result === 'lose'),
@@ -567,6 +726,19 @@ $('btn-street').onclick = () => begin('street', control);
 $('btn-duel').onclick = () => begin('duel', control);
 $('btn-drill').onclick = () => begin('drill', control);
 $('btn-face').onclick = () => openFaces(true);
+$('btn-online').onclick = () => { sound.unlock(); openNet(); };
+$('net-leave').onclick = () => { closeNet(); toMenu(); };
+$('net-ready').onclick = () => begin('online', control);
+const netLink = () => linkFor(net.code);
+async function copyLink() { try { await navigator.clipboard.writeText(netLink()); $('net-msg').textContent = '連結複製好了，貼給朋友，然後回來這裡等他。'; } catch { prompt('複製這個連結傳給朋友', netLink()); } }
+$('net-copy').onclick = copyLink;
+$('net-share').onclick = async () => {
+  if (!navigator.share) return copyLink();
+  try { await navigator.share({ title: '隔空拳王', text: '來跟我隔空打一場拳擊！', url: netLink() }); } catch (e) { if (e.name !== 'AbortError') copyLink(); }
+};
+addEventListener('pagehide', () => net?.say({ t: 'bye' }));
+const joinFromLink = () => { const c = codeFrom(location.hash); if (c && c !== net?.code) { if (net) closeNet(); toMenu(); openNet(c); } };
+addEventListener('hashchange', joinFromLink);
 $('face-done').onclick = () => openFaces(false);
 $('face-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) addPhoto(f); };
 $('face-paste').onclick = async () => {
@@ -591,14 +763,14 @@ $('face-del').onclick = () => { const id = faceOf[OPPONENTS[picked].id]; pics = 
 Promise.all(pics.map(p => loadFace(p).catch(() => {}))).then(() => { if (faces.size && screen === 'menu') dress(); });
 $('btn-pause').onclick = pause;
 $('btn-skip').onclick = () => game?.skip?.();
-document.querySelector('[data-back]').onclick = toMenu;
+document.querySelector('[data-back]').onclick = () => quit();
 $('panel-main').onclick = () => { sound.unlock(); panelMain?.(); };
 $('panel-alt').onclick = () => panelAlt?.();
 $('btn-sound').onclick = () => { sound.unlock(); setSound(!sound.on); };
 function setSound(v) { sound.setOn(v); store.set('sound', v); $('btn-sound').textContent = '音效：' + (v ? '開' : '關'); $('btn-sound').setAttribute('aria-pressed', v); }
 setSound(store.get('sound', true));
 
-const doPunch = (side, type) => { if (source === 'touch' && screen === 'hud' && !paused && !countdown) game?.punch({ side, type, power: 1 }); };
+const doPunch = (side, type) => { if (source === 'touch' && screen === 'hud' && !paused && !countdown) punch({ side, type, power: 1 }); };
 for (const b of document.querySelectorAll('[data-punch]')) b.addEventListener('pointerdown', e => { e.preventDefault(); doPunch(...b.dataset.punch.split(',')); });
 for (const b of document.querySelectorAll('[data-hold]')) {
   const k = b.dataset.hold, off = () => { held.delete(k); b.classList.remove('held'); };
@@ -632,8 +804,9 @@ document.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('gesturestart', e => e.preventDefault());
 
 toMenu();
+joinFromLink();
 requestAnimationFrame(frame);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(e => console.warn(e));
 
 // 除錯與自動測試用
-window.__lf = { get game() { return game; }, get screen() { return screen; }, get last() { return last; }, get last2() { return last2; }, tracker, pose, pose2, arena };
+window.__lf = { get game() { return game; }, get screen() { return screen; }, get last() { return last; }, get last2() { return last2; }, tracker, pose, pose2, arena, get net() { return net; } };
