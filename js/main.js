@@ -342,7 +342,6 @@ function frame(now) {
     cheer: f?.phase === 'playerDown' || (f?.phase === 'over' && f.result.result === 'lose'),
   });
   $('flash').style.opacity = arena.red * 0.75;
-  sound.crowd(screen === 'menu' ? 0 : 0.25 + arena.excite);
 
   // 連續掉到 30fps 以下就降低解析度，優先保住動作反應
   slow += ((dt > 0.036 ? 1 : 0) - slow) * 0.01;
