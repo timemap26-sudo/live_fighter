@@ -3,6 +3,7 @@ import * as THREE from '../vendor/three/three.module.js';
 import { Boxer, makeGlove, outlined, toon, damp, starShape } from './boxer.js';
 import { MOVES, isKick } from './fight.js';
 import { Street, SKY } from './street-scene.js';
+import { VENUES, buildVenue, updateVenue } from './venues.js';
 import { DuelScene } from './duel-scene.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -46,7 +47,7 @@ export class Arena {
 
   buildRing() {
     const s = this.scene, ring = this.ring;
-    s.add(new THREE.HemisphereLight(0xfff4dc, 0x2f6f68, 1.5));
+    this.hemi = new THREE.HemisphereLight(0xfff4dc, 0x2f6f68, 1.5); s.add(this.hemi);
     const key = new THREE.DirectionalLight(0xfff0d0, 2.6);
     key.position.set(1.8, 5, 3.2); key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
@@ -67,8 +68,8 @@ export class Arena {
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 6.4).rotateX(-Math.PI / 2), toon(0xffffff, { map: tex }));
     floor.receiveShadow = true;
     const apron = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1, 6.8), toon(RED)); apron.position.y = -0.51;
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(50, 50).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x072d2b })); ground.position.y = -1;
-    ring.add(floor, apron, ground);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x072d2b })); ground.position.y = -1;
+    ring.add(floor, apron, ground); Object.assign(this, { floor, apron, ground });
     // 角柱與圍繩
     const R = 2.95;
     [[-1, -1, RED], [1, -1, 0x1c5fa8], [1, 1, RED], [-1, 1, 0x1c5fa8]].forEach(([x, z, col]) => {
@@ -229,6 +230,19 @@ export class Arena {
     this.boxer = new Boxer(opp.look);
     this.boxer.root.scale.setScalar(opp.look.bulk > 1.25 ? 1.05 : 1);
     this.ring.add(this.boxer.root);
+    this.setVenue(opp.venue || 'night');
+  }
+
+  // ---------- 場景 ----------
+  setVenue(id) {
+    if (this.venueId === id) return;
+    if (this.venue) this.ring.remove(this.venue);
+    this.venueId = id; this.venue = buildVenue(id); this.ring.add(this.venue);
+    const v = VENUES[id];
+    this.floor.material.color.setHex(v.floor || 0xffffff); this.apron.material.color.setHex(v.apron || RED); this.ground.material.color.setHex(v.ground);
+    this.lanterns.forEach(l => (l.visible = !!v.lanterns));
+    this.crowd.count = this.heads.count = v.rows * 46; this.crowd.visible = this.heads.visible = v.rows > 0;
+    if (!this.inStreet) this.setPlace(false);
   }
 
   // ---------- 雙人對打 ----------
@@ -277,9 +291,11 @@ export class Arena {
   leaveStreet() { if (this.street?.game) { this.street.leave(); this.setPlace(false); } }
   setPlace(street) {
     this.ring.visible = !street;
-    this.scene.background.setHex(street ? SKY : 0x0b3f3c); this.scene.fog.color.setHex(street ? SKY : 0x0b3f3c);
-    this.scene.fog.near = street ? 24 : 6; this.scene.fog.far = street ? 72 : 15;
-    this.cam.far = street ? 130 : 40; this.cam.updateProjectionMatrix();
+    const v = VENUES[this.venueId || 'night'], sky = street ? SKY : v.sky, [hs, hg, hi] = (!street && v.hemi) || [0xfff4dc, 0x2f6f68, 1.5], [kc, ki] = (!street && v.key) || [0xfff0d0, 2.6];
+    this.scene.background.setHex(sky); this.scene.fog.color.setHex(sky);
+    [this.scene.fog.near, this.scene.fog.far] = street ? [24, 72] : v.fog;
+    this.hemi.color.setHex(hs); this.hemi.groundColor.setHex(hg); this.hemi.intensity = hi; this.key.color.setHex(kc); this.key.intensity = ki;
+    this.cam.far = street ? 130 : 90; this.cam.updateProjectionMatrix();
     const c = this.key.shadow.camera, r = street ? 8 : 2.5;
     Object.assign(c, { left: -r, right: r, top: street ? 8 : 3, bottom: street ? -8 : -2, near: 1, far: street ? 26 : 11 }); c.updateProjectionMatrix();
     if (!street) { this.key.position.set(1.8, 5, 3.2); this.key.target.position.set(0, 0, 0); }
@@ -360,6 +376,7 @@ export class Arena {
     this.t += dt;
     if (this.freeze > 0) { this.freeze -= dt; dt *= 0.08; }
     if (this.inStreet) return this.renderStreet(dt);
+    updateVenue(this.venue, this.t, dt);
     if (this.duelGame) return this.renderDuel(dt);
     const { cam, view, input } = this;
     this.shake = Math.max(0, this.shake - dt * 3.2); this.red = Math.max(0, this.red - dt * 2.4);

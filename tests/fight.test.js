@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Fight, OPPONENTS, MOVES } from '../js/fight.js';
+import { VENUES } from '../js/venues.js';
 import { Drill, STEPS } from '../js/drill.js';
 
 const make = (move, i = 0) => {
@@ -62,7 +63,7 @@ test('難度：會防守閃躲的人能打贏冠軍，站著亂揮不行', () =>
   const play = (react, guard, n = 40) => {
     let w = 0;
     for (let i = 0; i < n; i++) {
-      const f = new Fight(OPPONENTS[2]); f.start(); let plan = '', next = 0;
+      const f = new Fight(OPPONENTS.find(o => o.id === 'iron')); f.start(); let plan = '', next = 0;
       while (f.phase !== 'over' && f.time < 600) {
         for (const e of f.drain()) if (e.kind === 'windup') plan = Math.random() < react ? e.answer : '';
         const a = f.act, threat = a && (a.stage === 'strike' || a.windup - a.t < 0.25);
@@ -100,4 +101,17 @@ test('踢腿：舉手防守擋不住、能踢斷重拳蓄力、比出拳耗體�
   assert.equal(f.stats.kicks, 1);
   const a = make('jab'), b = make('jab'); a.punch({ side: 'L', type: 'front' }); b.punch({ side: 'L', type: 'straight' });
   assert.ok(a.player.stamina < b.player.stamina - 10);
+});
+
+test('每位對手都有自己的場景、編號不重複、難度由低到高', () => {
+  assert.ok(OPPONENTS.length >= 8);
+  assert.equal(new Set(OPPONENTS.map(o => o.id)).size, OPPONENTS.length);
+  assert.equal(new Set(OPPONENTS.map(o => o.venue)).size, OPPONENTS.length);
+  for (const o of OPPONENTS) { assert.ok(VENUES[o.venue], o.venue); for (const m of Object.keys(o.moves)) assert.ok(MOVES[m], m); }
+  OPPONENTS.reduce((a, o) => (assert.ok(o.level >= a), o.level), 1);
+});
+
+test('對手踢腿：往旁邊閃得掉，蹲下躲不掉', () => {
+  const a = make('kick'); until(a, 'dodged', f => (f.input.dodge = 'left')); assert.ok(a.stunned);
+  const b = make('kick'); assert.ok(until(b, 'hurt', f => (f.input.dodge = 'down')).dmg > 10);
 });
