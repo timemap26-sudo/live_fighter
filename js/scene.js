@@ -263,13 +263,13 @@ export class Arena {
   renderStreet(dt) {
     const { cam, view, input } = this, g = this.street.game;
     this.shake = Math.max(0, this.shake - dt * 3.2); this.red = Math.max(0, this.red - dt * 2.4); this.orbit = damp(this.orbit, 0, 6, dt);
-    const lean = THREE.MathUtils.clamp(input.lean || 0, -1.7, 1.7), k = g.act ? 1 : 0.35;      // 閃躲時身體移得多，轉彎時只微微傾斜
+    const lean = THREE.MathUtils.clamp(input.lean || 0, -1.7, 1.7), k = g.act ? 0.8 : 0.1;      // 只有閃躲時身體才移動，轉彎時鏡頭保持水平
     view.x = damp(view.x, lean * 0.3 * k, 14, dt);
     view.y = damp(view.y, -THREE.MathUtils.clamp(input.duck || 0, 0, 1.7) * 0.3, 14, dt);
-    view.roll = damp(view.roll, -lean * 0.05, 10, dt);
+    view.roll = damp(view.roll, g.act ? -lean * 0.02 : 0, 6, dt);
     let d = g.yaw - this.streetYaw; d = Math.atan2(Math.sin(d), Math.cos(d));
     this.streetYaw += d * (1 - Math.exp(-dt * 14));
-    const y = this.streetYaw, sh = this.shake * 0.035, bob = Math.sin(g.walked * 4.4) * 0.028 * Math.min(1, g.speed / 1.5);
+    const y = this.streetYaw, sh = this.shake * 0.014, bob = Math.sin(g.walked * 3.2) * 0.008 * Math.min(1, g.speed / 1.5);
     cam.position.set(g.x + Math.cos(y) * view.x + Math.sin(this.t * 71) * sh, 1.6 + view.y + bob + Math.sin(this.t * 83) * sh, g.z - Math.sin(y) * view.x);
     cam.rotation.set(-0.045, y, view.roll, 'YXZ');
     this.key.position.set(g.x + 5, 12, g.z + 5); this.key.target.position.set(g.x - Math.sin(y) * 4, 0, g.z - Math.cos(y) * 4);

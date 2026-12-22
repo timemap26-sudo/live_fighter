@@ -1,10 +1,13 @@
 // 街頭亂鬥：在無限延伸的棋盤街道上自由走動，把路人打飛。純邏輯，不碰畫面。
 // 座標：玩家 yaw = 0 面向 -z；路人的 face 為面向 +z 起算的角度。
-import { MOVES, isKick } from './fight.js';
+import { MOVES as BOXING, isKick } from './fight.js';
 
 export const BLOCK = 24;            // 一個街區的週期（含馬路）
 export const ROAD = 4;              // 馬路中心到騎樓邊的距離
 export const START_TIME = 60;
+// 路人除了拳擊動作還會踢人：往旁邊閃，或在他抬腳時先踢回去
+export const MOVES = { ...BOXING, kick: { windup: 1.05, heavy: true, answer: 'side', dodge: ['left', 'right'] } };
+export const STAGGER = 1.1;         // 被打後站不穩的時間，趁這時連打
 const REACH = 2.45, KICK_REACH = 2.8, STOP = 1.65, STRIKE = 0.17, GRACE = 0.1;
 
 export const wrap = v => v - BLOCK * Math.round(v / BLOCK);
@@ -14,20 +17,23 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // brave：被惹到時還手的機率
 export const PEDS = [
-  { id: 'office', name: '上班族', hp: 7, pts: 100, brave: 0.1, n: 3 },
-  { id: 'tourist', name: '觀光客', hp: 7, pts: 100, brave: 0, n: 3 },
-  { id: 'hipster', name: '文青', hp: 9, pts: 120, brave: 0.2, n: 2 },
-  { id: 'auntie', name: '菜市場阿姨', hp: 11, pts: 200, brave: 0.7, n: 2, moves: ['jab', 'hook'] },
-  { id: 'uncle', name: '吊嘎阿伯', hp: 13, pts: 200, brave: 0.8, n: 2, moves: ['jab', 'cross'] },
-  { id: 'big', name: '大隻佬', hp: 26, pts: 400, brave: 1, n: 1, moves: ['cross', 'hook'] },
+  { id: 'office', name: '上班族', hp: 15, pts: 200, brave: 0.2, n: 3, moves: ['jab', 'kick'] },
+  { id: 'tourist', name: '觀光客', hp: 15, pts: 200, brave: 0, n: 3 },
+  { id: 'hipster', name: '文青', hp: 19, pts: 250, brave: 0.35, n: 2, moves: ['kick'] },
+  { id: 'auntie', name: '菜市場阿姨', hp: 23, pts: 400, brave: 0.7, n: 2, moves: ['jab', 'hook', 'kick'] },
+  { id: 'uncle', name: '吊嘎阿伯', hp: 27, pts: 400, brave: 0.8, n: 2, moves: ['jab', 'cross', 'kick'] },
+  { id: 'big', name: '大隻佬', hp: 52, pts: 800, brave: 1, n: 1, moves: ['cross', 'hook', 'kick'] },
 ];
+// 轉速上限（弧度/秒）。第一人稱轉太快、忽快忽慢都會讓人頭暈，寧可慢而平穩
+export const TURN = { steer: 0.62, aim: 0.5, wall: 0.85, smooth: 3.5 };
+const CHAIN = 9;                    // 幾秒內再打飛一個就算連飛
 const DMG = { straight: 4.2, hook: 5.2, upper: 6.6, front: 9, round: 10 };
 
 export class StreetGame {
   constructor({ rng = Math.random, count = 20 } = {}) {
     Object.assign(this, { rng, count });
     this.events = []; this.time = 0; this.clock = START_TIME; this.phase = 'idle';
-    this.x = 0; this.z = 0; this.yaw = 0; this.speed = 0; this.runUntil = -9; this.walked = 0;
+    this.x = 0; this.z = 0; this.yaw = 0; this.speed = 0; this.turn = 0; this.focus = null; this.runUntil = -9; this.walked = 0;
     this.input = { guard: false, dodge: '', lean: 0 };
     this.seen = { guard: -9, left: -9, right: -9, down: -9 };
     this.act = null; this.queue = []; this.nextAttack = 3;
@@ -71,7 +77,7 @@ export class StreetGame {
     const i = this.input, now = this.time;
     if (i.guard) this.seen.guard = now;
     if (i.dodge) this.seen[i.dodge] = now;
-    if (this.chain && now - this.lastKo > 6) this.chain = 0;
+    if (this.chain && now - this.lastKo > CHAIN) this.chain = 0;
     this.walk(dt);
     for (const p of this.peds) this.move(p, dt);
     for (const q of this.queue.filter(q => now >= q.at)) this.land(q);
@@ -105,24 +111,29 @@ export class StreetGame {
     const near = this.act ? this.act.ped : this.target(3);
     const lean = this.act ? 0 : this.input.lean || 0;       // 有人要打你時，傾斜是閃躲，不是轉彎
     let turn = 0;
-    if (Math.abs(lean) > 0.4) turn = -Math.sign(lean) * Math.min(1.5, (Math.abs(lean) - 0.4) * 1.9 + 0.25);
+    const steering = Math.abs(lean) > 0.55;
+    if (steering) { turn = -Math.sign(lean) * Math.min(TURN.steer, 0.15 + (Math.abs(lean) - 0.55) * 0.7); this.focus = null; }
     else {
       // 沒在轉彎時幫忙對準：先看近的路人，沒有人就順著街道走
-      let aim = null, best = 13;
+      // 盯住同一個人，不要在幾個人之間甩來甩去
+      const f = this.focus, r = f && f.state !== 'fly' && this.peds.includes(f) ? this.rel(f) : null;
+      if (!r || r.d > 13 || Math.abs(r.a) > 1.2) this.focus = null;
+      let aim = this.focus ? r.a : null, best = this.focus ? 0 : 13;
       for (const p of this.peds) {
         if (p.state === 'fly') continue;
         const { d, a } = this.rel(p);
-        if (Math.abs(a) < (d < 3 ? 1.7 : 0.8) && d < best) { best = d; aim = a; }
+        if (Math.abs(a) < (d < 3 ? 1.7 : 0.8) && d < best) { best = d; aim = a; this.focus = p; }
       }
       if (this.act) aim = this.rel(this.act.ped).a;
-      if (aim != null) turn = clamp(aim * 3, -1.8, 1.8);
+      if (aim != null) turn = Math.abs(aim) < 0.06 ? 0 : clamp(aim * 1.1, -TURN.aim, TURN.aim);
       else {
         const quarter = Math.PI / 2;
-        turn = clamp(angle(Math.round(this.yaw / quarter) * quarter - this.yaw) * 1.6, -0.8, 0.8);
+        turn = clamp(angle(Math.round(this.yaw / quarter) * quarter - this.yaw) * 0.8, -TURN.aim, TURN.aim);
       }
     }
-    const blocked = near && this.rel(near).d < STOP;
-    const want = this.act || blocked ? 0 : this.running ? 3.8 : 2.2;
+    const blocked = !steering && near &&      // 傾斜時可以從旁邊擠過去
+      this.rel(near).d < STOP;
+    const want = this.act || blocked ? 0 : (this.running ? 3.8 : 2.2) * (steering ? 0.65 : 1);      // 轉彎時放慢，才彎得過路口
     this.speed += (want - this.speed) * (1 - Math.exp(-dt * (want ? 5 : 12)));
     const mx = -Math.sin(this.yaw) * this.speed * dt, mz = -Math.cos(this.yaw) * this.speed * dt, ox = this.x, oz = this.z;
     const hitX = !open(this.x + mx, this.z, ROAD); if (!hitX) this.x += mx;
@@ -130,9 +141,11 @@ export class StreetGame {
     if (hitX || hitZ) {
       // 撞到店面就貼著走，並轉向街道的方向
       const along = hitX ? (Math.cos(this.yaw) >= 0 ? 0 : Math.PI) : (Math.sin(this.yaw) >= 0 ? Math.PI / 2 : -Math.PI / 2);
-      turn = clamp(angle(along - this.yaw) * 4, -2.4, 2.4);
+      turn = clamp(angle(along - this.yaw) * 2, -TURN.wall, TURN.wall);
     }
-    this.yaw = angle(this.yaw + turn * dt);
+    // 慢慢加速、慢慢停，不要瞬間起轉或急停
+    this.turn += (turn - this.turn) * (1 - Math.exp(-dt * TURN.smooth));
+    this.yaw = angle(this.yaw + this.turn * dt);
     this.walked += Math.hypot(this.x - ox, this.z - oz);
   }
 
@@ -150,7 +163,7 @@ export class StreetGame {
       if (p.t > 3) this.set(p, 'tired');
     } else if (p.state === 'tired') { face = d < 5 ? toMe : p.dir; if (p.t > 2.5) this.set(p, d < 9 ? 'flee' : 'walk'); }
     else if (p.state === 'angry') { face = toMe; want = d > STOP + 0.15 ? 2 : 0; if (d > 16) this.set(p, 'walk'); }
-    else if (p.state === 'hurt') { face = toMe; if (p.t > 0.45) this.set(p, p.mad ? 'angry' : 'flee'); }
+    else if (p.state === 'hurt') { face = toMe; if (p.t > (p.mad ? 0.45 : STAGGER)) this.set(p, p.mad ? 'angry' : 'flee'); }
     p.face = angle(p.face + clamp(angle(face - p.face), -7 * dt, 7 * dt));
     p.speed += (want - p.speed) * (1 - Math.exp(-dt * 8));
     const h = p.state === 'angry' ? toMe : p.dir, mx = Math.sin(h) * p.speed * dt, mz = Math.cos(h) * p.speed * dt;
@@ -211,13 +224,13 @@ export class StreetGame {
   ko(p, side, type, power) {
     if (this.act?.ped === p) this.endAttack();
     this.set(p, 'fly');
-    this.chain = this.time - this.lastKo < 6 ? Math.min(this.chain + 1, 9) : 1;
+    this.chain = this.time - this.lastKo < CHAIN ? Math.min(this.chain + 1, 9) : 1;
     this.lastKo = this.time;
     const pts = p.type.pts * Math.min(5, this.chain), far = Math.round((isKick(type) ? 34 : type === 'upper' ? 28 : 16) * power * (0.8 + this.rng() * 0.6));
     const s = side === 'L' ? -1 : 1, a = this.yaw + (type === 'hook' || type === 'round' ? -s * 0.26 : -s * 0.06);
     p.fly = { vx: -Math.sin(a) * (9 + far * 0.2), vz: -Math.cos(a) * (9 + far * 0.2), vy: 5.2 + far * 0.09, x: p.x, z: p.z, spin: (this.rng() < 0.5 ? -1 : 1) * (7 + this.rng() * 6) };
     this.score += pts;
-    const bonus = clamp(3 - this.time / 45, 0.6, 3);        // 越後面加時越少，總會結束
+    const bonus = clamp(5.5 - this.time / 30, 1, 5);        // 越後面加時越少，總會結束
     this.clock = Math.min(99, this.clock + bonus);
     const st = this.stats; st.ko++; st.bestChain = Math.max(st.bestChain, this.chain); st.far = Math.max(st.far, far);
     this.emit('ko', { ped: p, pts, far, chain: this.chain, type });
