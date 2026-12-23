@@ -67,6 +67,8 @@ function elbowOf(s, t, a, b, pole) {
   return s.clone().addScaledVector(d, x).addScaledVector(p, h);
 }
 
+const WAIST = 0.88;       // 腰的高度，上半身從這裡彎
+
 export class Boxer {
   constructor(look) {
     this.look = look;
@@ -307,8 +309,10 @@ export class Boxer {
     crouch += this.duck * 0.24;
     this.body.rotation.y = damp(this.body.rotation.y, twist, 16, dt);
     this.body.rotation.x = damp(this.body.rotation.x, lean + this.fold * 0.55 + (p.stunned ? 0.12 : 0) + this.duck * 0.2 - (p.leg ? 0.28 : a?.move === 'kick' ? (a.stage === 'windup' ? 0.14 : 0.3) : 0), 14, dt);
-    this.body.rotation.z = this.lean * 0.16;
-    this.body.position.set(sway - this.lean * 0.2 + this.kick.x * 0.35 + Math.sin(t * 4) * 0.06 * wob, bob - crouch, this.kick.z * 0.4);
+    this.body.rotation.z = this.lean * 0.22;
+    // 繞著腰彎，不是繞著地面：腰的位置由 at 決定，臀部和腿跟著 at 走，上下半身才不會分開
+    const at = V(sway - this.lean * 0.2 + this.kick.x * 0.35 + Math.sin(t * 4) * 0.06 * wob, bob - crouch, this.kick.z * 0.4), waist = V(0, WAIST, 0);
+    this.body.position.copy(at).add(waist).sub(waist.clone().applyEuler(this.body.rotation));
     const h = this.head;
     h.position.set(this.kick.x, 1.67 + this.kick.y - crouch * 0.3, this.kick.z + (p.guard ? -0.03 : 0.02));
     h.rotation.set(this.headRot.x + Math.sin(t * 5) * 0.12 * wob, this.headRot.y - this.body.rotation.y * 0.75, this.headRot.z + Math.sin(t * 4) * 0.28 * wob);
@@ -317,7 +321,7 @@ export class Boxer {
     for (const s of [-1, 1]) {
       const { up, fore, elbow, gl } = this.arms[s];
       const sh = this.shoulders[s].clone().applyEuler(this.body.rotation).add(this.body.position);
-      const g = this.g[s].clone(); g.x += this.body.position.x * 0.8; g.y += this.body.position.y * 0.6;
+      const g = this.g[s].clone(); g.x += at.x * 0.8; g.y += at.y * 0.6;
       const d = g.distanceTo(sh), len = Math.max(0.31, d * 0.515);
       const e = elbowOf(sh, g, len, len, a && a.side === s && a.move === 'hook' ? V(s, 0.35, -0.4) : V(s * 0.75, -1, -0.15));
       const wrist = g.clone().add(e.clone().sub(g).normalize().multiplyScalar(0.12));
@@ -330,10 +334,10 @@ export class Boxer {
       const base = hot && a.heavy ? 1.12 + 0.3 * Math.min(1, a.t / a.windup) : 1.12;
       gl.scale.set(s > 0 ? -base : base, base, base);
     }
-    this.hip.position.set(this.body.position.x * 0.7, 0.85 + this.body.position.y, 0);
+    this.hip.position.set(at.x, 0.85 + at.y, at.z);
     for (const s of [-1, 1]) {
       const { short, hem, shin, knee, boot } = this.legs[s];
-      const hp = V(s * 0.105 + this.hip.position.x, 0.83 + this.body.position.y, 0);
+      const hp = V(s * 0.105 + this.hip.position.x, 0.83 + at.y, at.z);
       // 踢腿：腳從地上抬到對方肚子，腳底朝前
       const L = p.leg?.side === s ? p.leg : null, on = L ? (L.t < 0.19 ? ease(L.t / 0.19) : L.t < 0.3 ? 1 : Math.max(0, 1 - (L.t - 0.3) / 0.2)) : 0;
       // 對手踢你：先抬膝蓄力（腳會發紅光），再往鏡頭踹
