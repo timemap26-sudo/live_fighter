@@ -270,7 +270,7 @@ export class StreetGame {
 
   fight() {
     const now = this.time, a = this.act, f = this.front;
-    if (f && !f.met && this.rel(f).d < 4.5) { f.met = true; if (f.type.say || f.type.cry) this.emit('meet', { ped: f }); }
+    if (f && !f.met && this.rel(f).d < 4.5) { f.met = true; this.emit('meet', { ped: f }); }
     if (f?.type.tough && f !== a?.ped && now > f.guardAt && this.rel(f).d < STOP + 0.6) { f.guardUntil = now + 0.9; f.guardAt = now + 2.2 + this.rng() * 1.4; }
     if (!a) {
       if (now < this.nextAttack) return;

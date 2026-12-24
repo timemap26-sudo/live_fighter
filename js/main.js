@@ -13,6 +13,8 @@ import { VENUES } from './venues.js';
 import * as THREE from '../vendor/three/three.module.js';
 import { findFaces, faceCanvas, closeModel } from './face.js';
 import { Sound } from './audio.js';
+import { Voice } from './voice.js';
+import { Taunts, speaker, holdFor, IDLE } from './taunts.js';
 
 const $ = id => document.getElementById(id);
 const body = document.body;
@@ -27,7 +29,7 @@ const store = {
 // 地板和特效的字是畫在貼圖上的，要先等字體
 await Promise.race([document.fonts.load('900 40px "LF Display"', '拳'), new Promise(r => setTimeout(r, 2500))]).catch(() => {});
 
-const sound = new Sound();
+const sound = new Sound(), voice = new Voice(), taunts = new Taunts();
 const tracker = new Tracker($('video'));
 const pose = new PoseInterpreter(), pose2 = new PoseInterpreter(), slots = new PlayerSlots();
 const arena = new Arena($('gl'));
@@ -36,6 +38,8 @@ let screen = 'menu', game = null, source = 'camera', want = 'fight';
 let picked = Math.max(0, OPPONENTS.findIndex(o => o.id === store.get('foe', 'kun')));
 let wins = store.get('wins', {});
 let paused = false, countdown = null, lostFor = 0, seenFor = 0, dwell = 0, last = null, last2 = null, slow = 0;
+const TAUNT_TEXT = { voice: '語音和文字', text: '只有文字', off: '關' };
+let tauntMode = Object.hasOwn(TAUNT_TEXT, store.get('taunt', 'voice')) ? store.get('taunt', 'voice') : 'voice';
 let panelMain = null, panelAlt = null, panelRaise = false, handWasDown = false;
 const held = new Set(), duoHeld = [new Set(), new Set()];
 // 目前鏡頭前應該要有的人
@@ -119,6 +123,7 @@ function dropFace(id) {
 }
 
 function toMenu() {
+  hushTaunt();
   game = null; paused = false; countdown = null;
   tracker.closeCamera();
   releaseWake();
@@ -136,7 +141,7 @@ async function begin(mode, src) {
   want = mode; source = src;
   const duo = mode === 'duel';
   body.classList.toggle('duo-mode', duo); body.classList.toggle('online', mode === 'online'); body.classList.remove('seen');
-  sound.unlock();
+  sound.unlock(); voice.unlock();
   if (src === 'touch') { body.classList.add('touch'); return go(); }
   show('setup');
   setupMsg('正在打開鏡頭', 0);
@@ -201,6 +206,7 @@ function duoGuide(os) {
 }
 
 function launch() {
+  hushTaunt(); taunts.reset();
   const drill = want === 'drill', zoo = want === 'zoo', street = zoo || want === 'street', duo = want === 'duel', online = want === 'online';
   body.classList.toggle('drill', drill);
   body.classList.toggle('street-mode', street);
@@ -231,6 +237,7 @@ function startCount() { countdown = { t: 0, n: 4 }; }
 
 // ---------- 面板 ----------
 function panel({ title, text = '', stats = [], main, alt, raise = false, hint = '' }) {
+  if (paused) hushTaunt();
   $('panel-title').textContent = title; $('panel-text').textContent = text;
   $('panel-stats').innerHTML = stats.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
   $('panel-main').lastElementChild.textContent = main[0]; panelMain = main[1];
@@ -434,6 +441,38 @@ function pop(el, text, d = 0.9) {
   el.style.setProperty('--d', d + 's'); el.classList.add('pop');
 }
 const shout = (t, d) => pop($('shout'), t, d), note = (t, d) => pop($('note'), t, d);
+
+// ---------- 對手嗆聲 ----------
+// 事件 → 嗆聲的時機。雙人和連線的對手是真人，讓他們自己嗆
+const TAUNT_ON = { hurt: 'hurt', dodged: 'dodged', blocked: 'blocked', oppBlock: 'guard', hit: 'hit', playerDown: 'down', oppUp: 'up', meet: 'meet', ko: 'ko' };
+const canTaunt = () => tauntMode !== 'off' && ['fight', 'street', 'zoo'].includes(want);
+let taunter = null;                 // 泡泡現在是誰說的
+function hushTaunt(owner) {
+  taunts.cancel(owner);
+  if (owner && taunter !== owner) return;
+  taunter = null; voice.hush(); $('taunt').classList.remove('pop');
+}
+function tauntFor(e) {
+  if (!canTaunt()) return;
+  if (want === 'fight') {
+    if (e.kind === 'oppDown') return hushTaunt();
+    const f = game.foe, kind = e.kind === 'bell' ? (e.round === 1 ? 'start' : '') : e.kind === 'over' ? (e.result === 'win' ? 'lose' : 'win') : e.kind === 'hit' && f.hp < f.max * 0.25 ? 'low' : TAUNT_ON[e.kind];
+    if (kind) taunts.on(kind, speaker(game.opp, want));
+    return;
+  }
+  if (e.kind === 'over') return hushTaunt();
+  const ped = e.ped || game.act?.ped || game.front;
+  if (e.kind === 'ko') hushTaunt(ped);
+  if (ped && TAUNT_ON[e.kind] && !e.ko) taunts.on(TAUNT_ON[e.kind], speaker(ped.type, want), ped);
+}
+function runTaunts(dt) {
+  if (!canTaunt()) return;
+  if (want === 'fight' && game.phase === 'fight' && !game.act && taunts.quiet > IDLE) taunts.on('idle', speaker(game.opp, want));
+  const t = taunts.update(dt);
+  if (!t) return;
+  taunter = t.owner; pop($('taunt'), t.text, holdFor(t.text));
+  if (tauntMode === 'voice' && sound.on) voice.say(t.text, t.voice);
+}
 
 const CUES = {
   guard: ['防守', 'M50 6 88 20v28c0 24-16 39-38 47C28 87 12 72 12 48V20z'],
@@ -681,7 +720,8 @@ function frame(now) {
     const was = game.phase;
     game.update(dt);
     const happened = game.drain();
-    for (const e of happened) onEvent(e);
+    for (const e of happened) { onEvent(e); if (game) tauntFor(e); }
+    if (game) runTaunts(dt);
     if (want === 'online' && net?.host && game) syncGuest(happened, now);
     if (game) {
       if (game.phase === 'rest' && was !== 'rest') setTimeout(() => game?.phase === 'rest' && restPanel(), 700);
@@ -770,8 +810,15 @@ document.querySelector('[data-back]').onclick = () => quit();
 $('panel-main').onclick = () => { sound.unlock(); panelMain?.(); };
 $('panel-alt').onclick = () => panelAlt?.();
 $('btn-sound').onclick = () => { sound.unlock(); setSound(!sound.on); };
-function setSound(v) { sound.setOn(v); store.set('sound', v); $('btn-sound').textContent = '音效：' + (v ? '開' : '關'); $('btn-sound').setAttribute('aria-pressed', v); }
+function setSound(v) { sound.setOn(v); if (!v) voice.hush(); store.set('sound', v); $('btn-sound').textContent = '音效：' + (v ? '開' : '關'); $('btn-sound').setAttribute('aria-pressed', v); }
 setSound(store.get('sound', true));
+// 嗆聲三段切換：語音和文字 → 只有文字 → 關
+$('btn-taunt').onclick = () => {
+  const all = Object.keys(TAUNT_TEXT); setTaunt(all[(all.indexOf(tauntMode) + 1) % all.length]); voice.unlock();
+  if (tauntMode === 'voice' && sound.on) { const s = speaker(OPPONENTS[picked], 'fight'); voice.say(s.lines.start[0], s.voice); }      // 先讓你聽聽看
+};
+function setTaunt(v) { tauntMode = v; store.set('taunt', v); $('btn-taunt').textContent = '嗆聲：' + TAUNT_TEXT[v]; if (v !== 'voice') voice.hush(); }
+setTaunt(tauntMode);
 
 const doPunch = (side, type) => { if (source === 'touch' && screen === 'hud' && !paused && !countdown) punch({ side, type, power: 1 }); };
 for (const b of document.querySelectorAll('[data-punch]')) b.addEventListener('pointerdown', e => { e.preventDefault(); doPunch(...b.dataset.punch.split(',')); });
