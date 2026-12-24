@@ -39,6 +39,8 @@
   <canvas id="skeleton"></canvas>
 </div>
 
+<audio id="friend-voice" autoplay playsinline></audio>
+
 <!-- 主選單 -->
 <main id="menu" class="screen">
   <h1>隔空拳王</h1>
@@ -64,9 +66,10 @@
       <button id="net-ready" class="big" hidden>準備</button>
       <button id="net-share" class="big">傳連結給朋友</button>
       <button id="net-copy" class="alt">複製連結</button>
+      <button id="net-mic" class="alt" aria-pressed="false">麥克風：關</button>
       <button id="net-leave" class="alt">離開</button>
     </div>
-    <p class="note">上面選你要上場的角色。只會傳動作給朋友，不會傳鏡頭畫面和照片。</p>
+    <p class="note">上面選你要上場的角色。只會傳動作給朋友，不會傳鏡頭畫面和照片。開麥克風才會傳聲音，不會錄音。</p>
   </section>
   <!-- 把照片裡的臉貼到對手頭上 -->
   <section id="face" aria-label="照片換臉">
@@ -139,6 +142,7 @@
   <div id="say1" class="say"></div><div id="say2" class="say"></div>
   <div id="shout"></div>
   <button id="btn-pause" aria-label="暫停"><svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
+  <button id="btn-mic" aria-label="麥克風" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3.5 3.5 0 0 0-3.5 3.5v6a3.5 3.5 0 0 0 7 0v-6A3.5 3.5 0 0 0 12 2zM5 11h2.2a4.8 4.8 0 0 0 9.6 0H19a7 7 0 0 1-5.9 6.9V22h-2.2v-4.1A7 7 0 0 1 5 11z"/><path class="slash" d="M3.2 4.8 4.8 3.2 20.8 19.2 19.2 20.8z"/></svg></button>
   <div id="duo-pads" hidden>
     <div class="pad left" data-who="0"><button data-duo="straight" class="hit">直拳</button><button data-duo="hook" class="hit">勾拳</button><button data-duo="front" class="kick">踢腿</button><button data-duo="guard">防守</button><button data-duo="left">側閃</button><button data-duo="down">蹲下</button></div>
     <div class="pad right" data-who="1"><button data-duo="straight" class="hit">直拳</button><button data-duo="hook" class="hit">勾拳</button><button data-duo="front" class="kick">踢腿</button><button data-duo="guard">防守</button><button data-duo="left">側閃</button><button data-duo="down">蹲下</button></div>

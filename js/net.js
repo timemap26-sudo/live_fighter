@@ -101,6 +101,9 @@ export class Room {
     if (performance.now() - this.seen > QUIET) this.drop(this.conn);
   }
 
+  // 語音用同一組連線設定
+  get config() { return this.peer?.options?.config; }
+
   send(m) { if (this.open) try { this.conn.send(m); } catch (e) { console.warn(e); } }
 
   close() {

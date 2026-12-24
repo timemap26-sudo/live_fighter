@@ -1,6 +1,6 @@
 // 全部即時合成，不需要音檔。
 export class Sound {
-  constructor() { this.on = true; }
+  constructor() { this.on = true; this.level = 0.9; }
 
   unlock() {
     if (!this.ctx) {
@@ -9,7 +9,7 @@ export class Sound {
       this.ctx = new C();
       this.out = this.ctx.createDynamicsCompressor();
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.on ? 0.9 : 0;
+      this.master.gain.value = this.on ? this.level : 0;
       this.out.connect(this.master).connect(this.ctx.destination);
       const n = this.ctx.sampleRate * 2, b = this.noiseBuf = this.ctx.createBuffer(1, n, this.ctx.sampleRate), d = b.getChannelData(0);
       for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
@@ -17,7 +17,9 @@ export class Sound {
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
   }
 
-  setOn(v) { this.on = v; if (this.master) this.master.gain.value = v ? 0.9 : 0; }
+  setOn(v) { this.on = v; if (this.master) this.master.gain.value = v ? this.level : 0; }
+  // 朋友在講話時音效小聲一點，才聽得清楚
+  duck(v) { this.level = v ? 0.45 : 0.9; this.setOn(this.on); }
 
   tone(f0, f1, dur, vol, type = 'sine', at = 0) {
     if (!this.ctx) return;

@@ -130,7 +130,11 @@ body[data-screen=hud] #hud,body[data-screen=panel] #hud{display:block;padding-to
 .pop{animation:pop var(--d,.9s) cubic-bezier(.2,1.5,.4,1) both}
 @keyframes pop{0%{opacity:0;transform:scale(1.7)}18%{opacity:1;transform:scale(1)}80%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.96)}}
 #btn-pause{position:absolute;right:calc(18px + var(--r));bottom:calc(18px + var(--b));width:56px;padding:0;display:grid;place-items:center}
-#btn-pause svg{width:28px}
+#btn-pause svg,#btn-mic svg{width:28px}
+#btn-mic{display:none;position:absolute;right:calc(86px + var(--r));bottom:calc(18px + var(--b));width:56px;padding:0;place-items:center}
+.online #btn-mic{display:grid}
+#btn-mic[aria-pressed=true],#net-mic[aria-pressed=true]{background:var(--gold)}#btn-mic[aria-pressed=true] .slash{display:none}
+#btn-mic .slash{fill:var(--red);stroke:var(--cream);stroke-width:1}
 #lesson{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:22px;align-items:center;background:var(--cream);color:var(--ink);border:3px solid var(--ink);border-radius:18px;padding:14px 22px}
 #lesson h2{font-size:clamp(34px,5vw,54px);line-height:1.1}
 #lesson p{font-size:clamp(17px,2.2vw,22px);line-height:1.4}
@@ -165,7 +169,7 @@ body.camera.duo-mode[data-screen=hud] #cam,body.camera.duo-mode[data-screen=pane
 .pad.right .half{background:var(--red);color:var(--cream)}
 .pad.right .kick{background:var(--teal2)}
 .pad button.held{background:var(--gold);color:var(--ink)}
-.touch #btn-pause{bottom:auto;top:calc(110px + var(--t))}
+.touch #btn-pause,.touch #btn-mic{bottom:auto;top:calc(110px + var(--t))}
 .touch.street-mode #btn-pause{top:calc(150px + var(--t))}
 .touch #cue{bottom:calc(250px + var(--b))}
 

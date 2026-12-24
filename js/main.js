@@ -7,6 +7,7 @@ import { ANIMALS } from './animals.js';
 import { Duel, DUEL_REST } from './duel.js';
 import { RemoteDuel, VERSION, snapshot, readInput, readPunch } from './online.js';
 import { Room, newCode, codeFrom, linkFor } from './net.js';
+import { Talk } from './talk.js';
 import { PlayerSlots } from './players.js';
 import { Arena } from './scene.js';
 import { VENUES } from './venues.js';
@@ -308,13 +309,47 @@ function openNet(code) {
   const host = !code; code ||= newCode();
   const n = net = { host, code, foe: null, gid: '', venue: 'night', mine: false, foeReady: false, foePaused: false, skips: [false, false], sentAt: 0, say: m => n.room.send(m), state: 'start' };
   n.room = new Room(code, host, { onState: s => net === n && onNetState(s), onMessage: m => net === n && onNet(m) });
-  body.classList.add('net-edit'); keepAwake(); drawNet();
+  n.talk = new Talk({ send: n.say, config: () => n.room.config, play: playFriend, onChange: () => net === n && onTalk() });
+  body.classList.add('net-edit'); keepAwake(); drawNet(); drawMic();
 }
 function closeNet() {
-  net?.say({ t: 'bye' }); net?.room.close(); net = null;
+  net?.talk.close(); sound.duck(false); net?.say({ t: 'bye' }); net?.room.close(); net = null;
   body.classList.remove('net-edit'); releaseWake();
   if (location.hash) history.replaceState(null, '', location.pathname);
 }
+
+// ---------- 麥克風 ----------
+// 沒開麥的人，瀏覽器可能要他先點一下畫面才肯播聲音
+function playFriend(stream) {
+  const a = $('friend-voice'); a.srcObject = stream;
+  if (stream) a.play().catch(e => { if (e.name === 'NotAllowedError') micSay('朋友在講話，點一下畫面就聽得到'); });
+}
+addEventListener('pointerup', () => { const a = $('friend-voice'); if (a.srcObject && a.paused) a.play().catch(() => {}); });
+const micSay = t => { if (screen === 'menu') $('net-msg').textContent = t; else note(t, 1.8); };
+function drawMic() {
+  const on = !!net?.talk.on;
+  $('net-mic').textContent = '麥克風：' + (on ? '開' : '關');
+  for (const id of ['net-mic', 'btn-mic']) $(id).setAttribute('aria-pressed', on);
+}
+let heard = false;
+function onTalk() {
+  drawMic(); drawNet(); sound.duck(net.talk.hearing);
+  if (net.talk.hearing !== heard) { heard = net.talk.hearing; if (net.state === 'open') micSay(heard ? '朋友開麥克風了' : '朋友關麥克風了'); }
+}
+async function toggleMic() {
+  sound.unlock();
+  const talk = net?.talk;
+  if (!talk || talk.busy) return;
+  if (talk.on) { talk.stop(); return micSay('麥克風關了'); }
+  try {
+    await talk.start(); sound.unlock();
+    if (net?.talk === talk && talk.on) micSay(net.state === 'open' ? '麥克風開了，直接講話' : '麥克風開了，連上就能講話');
+  } catch (e) {
+    console.warn(e);
+    if (net?.talk === talk) micSay({ NotAllowedError: '麥克風沒有開放，請到網站設定改成允許', NotFoundError: '這台裝置找不到麥克風', NotSupported: '這個瀏覽器不能用麥克風' }[e.name] || '麥克風打不開，再試一次');
+  }
+}
+
 function drawNet() {
   if (!net) return;
   const on = net.state === 'open', foe = net.foe !== null;
@@ -326,6 +361,7 @@ function drawNet() {
 function onNetState(s) {
   if (s === 'open') net.left = false;
   net.state = s === 'lost' && net.left ? (net.host ? 'waiting' : 'searching') : s;
+  net.talk.link(s === 'open');
   if (s === 'open') net.say({ t: 'hello', v: VERSION, who: OPPONENTS[picked].id, g: net.gid });
   if (s === 'lost') {
     net.foe = game ? net.foe : null; net.foeReady = net.foePaused = false;
@@ -352,6 +388,7 @@ function onNet(m) {
       net.foePaused = !!m.on;
       if (m.on && inMatch() && screen === 'hud' && !paused) foePause(); else if (!m.on && paused === 'foe') resume();
       return;
+    case 'mic': return void net.talk.receive(m);
     case 'skip': net.skips[1] = true; return trySkip();
     case 'lobby': net.foeReady = net.foePaused = false; if (inMatch() || net.mine) { friendLeft('朋友回到等待室了'); } return drawNet();
     case 'bye': net.left = true; net.state = net.host ? 'waiting' : 'searching'; net.foe = null; net.foeReady = net.foePaused = false; if (inMatch() || net.mine) friendLeft('朋友離開了'); return drawNet();
@@ -750,6 +787,7 @@ let wake = null;
 async function keepAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch { /* 省電模式會拒絕 */ } }
 function releaseWake() { wake?.release().catch(() => {}); wake = null; }
 document.addEventListener('visibilitychange', async () => {
+  net?.talk.hold(document.hidden);
   if (document.hidden) return pause();
   sound.unlock();
   if (source !== 'camera' || !tracker.stream) return;
@@ -771,6 +809,7 @@ $('btn-drill').onclick = () => begin('drill', control);
 $('btn-face').onclick = () => openFaces(true);
 $('btn-online').onclick = () => { sound.unlock(); openNet(); };
 $('net-leave').onclick = () => { closeNet(); toMenu(); };
+$('net-mic').onclick = $('btn-mic').onclick = toggleMic;
 $('net-ready').onclick = () => begin('online', control);
 const netLink = () => linkFor(net.code);
 async function copyLink() { try { await navigator.clipboard.writeText(netLink()); $('net-msg').textContent = '連結複製好了，貼給朋友，然後回來這裡等他。'; } catch { prompt('複製這個連結傳給朋友', netLink()); } }
