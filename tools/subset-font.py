@@ -11,7 +11,7 @@ from fontTools.ttLib import TTFont
 
 root = pathlib.Path(__file__).resolve().parent.parent
 src = sys.argv[1]
-text = ''.join(p.read_text('utf-8') for p in [root / 'index.html', *sorted((root / 'js').glob('*.js'))])
+text = ''.join(p.read_text('utf-8') for p in [root / 'index.html', *sorted(p for p in (root / 'js').glob('*.js') if p.name != 'taunts.js')])      # 嗆聲泡泡用系統字
 chars = {c for c in text if ord(c) > 0x2E80} | {chr(i) for i in range(32, 127)}
 missing = sorted(c for c in chars if ord(c) not in TTFont(src).getBestCmap())
 print('字體沒有、會改用系統字的：', ''.join(missing))
